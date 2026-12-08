@@ -16,6 +16,8 @@ const (
 	queueSizeEnv          = "POSITION_QUEUE_SIZE"
 	pushURLEnv            = "PUSH_HTTP_URL"
 	pushTimeoutEnv        = "PUSH_REQUEST_TIMEOUT"
+	pushTransportEnv      = "PUSH_TRANSPORT"
+	pushGRPCAddrEnv       = "PUSH_GRPC_ADDR"
 	validationErrorPrefix = "validate config:"
 	parseErrorPrefix      = "parse config:"
 	negativeDuration      = "-1s"
@@ -46,6 +48,8 @@ func setTestEnvironment(t *testing.T) {
 		queueSizeEnv:                 "",
 		pushURLEnv:                   "http://localhost:23809",
 		pushTimeoutEnv:               "",
+		pushTransportEnv:             config.PushTransportHTTP,
+		pushGRPCAddrEnv:              "",
 	}
 	for name, value := range values {
 		t.Setenv(name, value)
@@ -109,6 +113,7 @@ func TestLoadPositionOverrides(t *testing.T) {
 		t.Fatalf("Positions = %+v, want %+v", cfg.Positions, wantPositions)
 	}
 	wantPush := config.PushConfig{
+		Transport:      config.PushTransportHTTP,
 		HTTPURL:        "https://push.example.com/api",
 		RequestTimeout: 750 * time.Millisecond,
 	}
@@ -140,7 +145,7 @@ func TestLoadRejectsInvalidPositionSettings(t *testing.T) {
 		{name: "invalid workers", key: workersEnv, value: "four", prefix: parseErrorPrefix, wantName: "Workers"},
 		{name: "fractional queue size", key: queueSizeEnv, value: "1.5", prefix: parseErrorPrefix, wantName: "QueueSize"},
 		{name: "invalid push timeout", key: pushTimeoutEnv, value: "soon", prefix: parseErrorPrefix, wantName: "RequestTimeout"},
-		{name: "empty URL", key: pushURLEnv, value: "", prefix: parseErrorPrefix},
+		{name: "empty URL", key: pushURLEnv, value: "", prefix: validationErrorPrefix},
 		{name: "relative URL", key: pushURLEnv, value: "localhost:23809", prefix: validationErrorPrefix},
 		{name: "unsupported URL scheme", key: pushURLEnv, value: "ftp://localhost", prefix: validationErrorPrefix},
 		{name: "URL without hostname", key: pushURLEnv, value: "http://:23809", prefix: validationErrorPrefix},

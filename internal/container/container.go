@@ -11,7 +11,6 @@ import (
 	"go.opentelemetry.io/otel"
 
 	"github.com/fancyqqq/tripgo-avito/internal/config"
-	"github.com/fancyqqq/tripgo-avito/internal/gateway/push"
 	grpctransport "github.com/fancyqqq/tripgo-avito/internal/grpc"
 	httptransport "github.com/fancyqqq/tripgo-avito/internal/http"
 	"github.com/fancyqqq/tripgo-avito/internal/http/health"
@@ -43,7 +42,7 @@ type Container struct {
 	PositionWorkers *positions.Pool
 	PositionScanner *positions.Scanner
 	pool            *pgxpool.Pool
-	push            *push.Gateway
+	push            pushGateway
 }
 
 func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Container, error) {
@@ -79,7 +78,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 		pool.Close()
 		return nil, fmt.Errorf("init stale check metrics: %w", err)
 	}
-	pushClient, err := push.New(cfg.Push.HTTPURL, cfg.Push.RequestTimeout)
+	pushClient, err := newPushGateway(cfg.Push)
 	if err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("init push gateway: %w", err)

@@ -1,6 +1,11 @@
 package push
 
-import "fmt"
+import (
+	"fmt"
+	"log/slog"
+
+	"google.golang.org/grpc/status"
+)
 
 type HTTPError struct {
 	StatusCode int
@@ -21,4 +26,23 @@ func (e *TransportError) Error() string {
 
 func (e *TransportError) Unwrap() error {
 	return e.Err
+}
+
+type GRPCError struct {
+	Err error
+}
+
+func (e *GRPCError) Error() string {
+	return fmt.Sprintf("request driver position: %v", e.Err)
+}
+
+func (e *GRPCError) Unwrap() error {
+	return e.Err
+}
+
+func (e *GRPCError) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("message", e.Error()),
+		slog.String("rpc.grpc.status_code", status.Code(e.Err).String()),
+	)
 }
