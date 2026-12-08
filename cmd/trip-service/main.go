@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"go.opentelemetry.io/otel"
+	"google.golang.org/grpc"
 
 	"github.com/fancyqqq/tripgo-avito/internal/config"
 	"github.com/fancyqqq/tripgo-avito/internal/container"
@@ -55,15 +58,13 @@ func run() (runErr error) {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	var c *container.Container
-	var serverDone chan struct{}
+	var servers sync.WaitGroup
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
 		if c != nil {
-			runErr = errors.Join(runErr, shutdown(shutdownCtx, c.HTTPServer, c.PositionScanner, c.PositionWorkers, c.Close))
-			if serverDone != nil {
-				<-serverDone
-			}
+			runErr = errors.Join(runErr, shutdown(shutdownCtx, []networkServer{c.HTTPServer, c.GRPCServer}, c.PositionScanner, c.PositionWorkers, c.Close))
+			servers.Wait()
 		}
 		flushTelemetry(shutdownCtx, logger, shutdownTelemetry)
 		if c != nil {
@@ -81,21 +82,29 @@ func run() (runErr error) {
 	if err := c.PositionScanner.Start(appCtx); err != nil {
 		return fmt.Errorf("start position scanner: %w", err)
 	}
+	var listenConfig net.ListenConfig
+	grpcListener, err := listenConfig.Listen(ctx, "tcp", cfg.GRPC.Addr)
+	if err != nil {
+		return fmt.Errorf("listen grpc: %w", err)
+	}
 
-	serverErr := make(chan error, 1)
-	serverDone = make(chan struct{})
-	go func() {
-		defer close(serverDone)
+	serverErr := make(chan error, 2)
+	servers.Go(func() {
 		if err := c.HTTPServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serverErr <- err
+			serverErr <- fmt.Errorf("http server: %w", err)
 		}
-	}()
+	})
+	servers.Go(func() {
+		if err := c.GRPCServer.Serve(grpcListener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			serverErr <- fmt.Errorf("grpc server: %w", err)
+		}
+	})
 
-	logger.InfoContext(ctx, "service started", "addr", cfg.HTTP.Addr)
+	logger.InfoContext(ctx, "service started", "http_addr", cfg.HTTP.Addr, "grpc_addr", cfg.GRPC.Addr)
 
 	select {
 	case err := <-serverErr:
-		return fmt.Errorf("http server: %w", err)
+		return err
 	case <-ctx.Done():
 	}
 

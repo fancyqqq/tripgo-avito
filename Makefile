@@ -13,6 +13,7 @@ DOCKER_NODE ?= tripgo-local-control-plane
 DOCKER_NETWORK ?= kind
 DOCKER_CONTAINER_NAME ?= trip-service
 DOCKER_HTTP_PORT ?= 8080
+DOCKER_GRPC_PORT ?= 9091
 DOCKER_ENV_FILE ?= .env
 DOCKER_DATABASE_URL ?= postgres://tripgo:tripgo@$(DOCKER_NODE):30303/tripgo?sslmode=disable
 DOCKER_PUSH_HTTP_URL ?= http://$(DOCKER_NODE):30308
@@ -50,15 +51,17 @@ generate:
 		--go-grpc_out=internal/generated --go-grpc_opt=paths=source_relative \
 		--go-grpc_opt=Mpush/v1/push.proto=github.com/fancyqqq/tripgo-avito/internal/generated/push/v1 \
 		-I contracts/proto contracts/proto/trip/v1/trip_service.proto contracts/proto/push/v1/push.proto
+	go tool mockgen -source internal/grpc/contract.go -destination internal/grpc/mocks_test.go -package grpc
 	PATH="$$(dirname "$$(go tool -n mockgen)"):$$PATH" go generate ./...
 
 docker-build:
 	docker build -f deploy/Dockerfile -t "$(IMAGE)" .
 
 docker-run:
-	docker run --rm --name "$(DOCKER_CONTAINER_NAME)" --network "$(DOCKER_NETWORK)" -p "$(DOCKER_HTTP_PORT):8080" \
+	docker run --rm --name "$(DOCKER_CONTAINER_NAME)" --network "$(DOCKER_NETWORK)" -p "$(DOCKER_HTTP_PORT):8080" -p "$(DOCKER_GRPC_PORT):9091" \
 		--env-file "$(DOCKER_ENV_FILE)" \
 		-e HTTP_ADDR=:8080 \
+		-e GRPC_ADDR=:9091 \
 		-e DATABASE_URL='$(DOCKER_DATABASE_URL)' \
 		-e PUSH_HTTP_URL='$(DOCKER_PUSH_HTTP_URL)' \
 		-e OTEL_EXPORTER_OTLP_ENDPOINT='$(DOCKER_OTLP_ENDPOINT)' \

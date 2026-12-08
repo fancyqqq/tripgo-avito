@@ -12,10 +12,15 @@ type Config struct {
 	LogLevel        string        `env:"LOG_LEVEL,required,notEmpty"`
 	ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT,required,notEmpty"`
 
+	GRPC      GRPCConfig
 	HTTP      HTTPConfig
 	Database  DatabaseConfig
 	Positions PositionsConfig
 	Push      PushConfig
+}
+
+type GRPCConfig struct {
+	Addr string `env:"GRPC_ADDR,required,notEmpty"`
 }
 
 type HTTPConfig struct {

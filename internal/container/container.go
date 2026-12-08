@@ -12,6 +12,7 @@ import (
 
 	"github.com/fancyqqq/tripgo-avito/internal/config"
 	"github.com/fancyqqq/tripgo-avito/internal/gateway/push"
+	grpctransport "github.com/fancyqqq/tripgo-avito/internal/grpc"
 	httptransport "github.com/fancyqqq/tripgo-avito/internal/http"
 	"github.com/fancyqqq/tripgo-avito/internal/http/health"
 	"github.com/fancyqqq/tripgo-avito/internal/http/middleware"
@@ -38,6 +39,7 @@ const meterName = "github.com/fancyqqq/tripgo-avito"
 
 type Container struct {
 	HTTPServer      *http.Server
+	GRPCServer      *grpctransport.Server
 	PositionWorkers *positions.Pool
 	PositionScanner *positions.Scanner
 	pool            *pgxpool.Pool
@@ -121,6 +123,18 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 	)
 	listPositionsUseCase := listpositionsusecase.New(tripRepo, positionRepo)
 
+	grpcServer, err := grpctransport.NewServer(
+		createUseCase, getUseCase, finishUseCase, createPositionUseCase, listPositionsUseCase,
+		logger, meter, otel.Tracer(meterName), otel.GetTextMapPropagator(),
+	)
+	if err != nil {
+		positionScanner.Close()
+		positionWorkers.Close()
+		pushClient.Close()
+		pool.Close()
+		return nil, fmt.Errorf("init grpc server: %w", err)
+	}
+
 	server := httptransport.NewServer(
 		createhandler.New(createUseCase, logger),
 		gethandler.New(getUseCase, logger),
@@ -148,6 +162,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 			WriteTimeout:      cfg.HTTP.WriteTimeout,
 			IdleTimeout:       cfg.HTTP.IdleTimeout,
 		},
+		GRPCServer:      grpcServer,
 		pool:            pool,
 		push:            pushClient,
 		PositionWorkers: positionWorkers,

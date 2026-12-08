@@ -29,6 +29,7 @@ func setTestEnvironment(t *testing.T) {
 		"LOG_LEVEL":                  "info",
 		"SHUTDOWN_TIMEOUT":           "10s",
 		"HTTP_ADDR":                  ":8080",
+		"GRPC_ADDR":                  ":9091",
 		"HTTP_READ_TIMEOUT":          "",
 		"HTTP_READ_HEADER_TIMEOUT":   "",
 		"HTTP_WRITE_TIMEOUT":         "",
@@ -177,5 +178,31 @@ func TestLoadRequiresPushURL(t *testing.T) {
 	_, err := config.Load()
 	if err == nil || !strings.Contains(err.Error(), pushURLEnv) {
 		t.Fatalf("Load error = %v, want missing PUSH_HTTP_URL", err)
+	}
+}
+
+func TestLoadGRPCAddress(t *testing.T) {
+	setTestEnvironment(t)
+	t.Setenv("GRPC_ADDR", "127.0.0.1:19091")
+	cfg, err := config.Load()
+	if err != nil || cfg.GRPC.Addr != "127.0.0.1:19091" {
+		t.Fatalf("GRPC = %+v, error %v", cfg.GRPC, err)
+	}
+}
+
+func TestLoadRequiresGRPCAddress(t *testing.T) {
+	for _, name := range []string{"empty", "missing"} {
+		t.Run(name, func(t *testing.T) {
+			setTestEnvironment(t)
+			t.Setenv("GRPC_ADDR", "")
+			if name == "missing" {
+				if err := os.Unsetenv("GRPC_ADDR"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "GRPC_ADDR") {
+				t.Fatalf("Load = %v, want GRPC_ADDR error", err)
+			}
+		})
 	}
 }
