@@ -17,6 +17,7 @@ type Config struct {
 	Database  DatabaseConfig
 	Positions PositionsConfig
 	Push      PushConfig
+	Broker    BrokerConfig
 }
 
 type GRPCConfig struct {
@@ -87,6 +88,9 @@ func (c Config) Validate() error {
 	}
 
 	if err := c.Push.validate(); err != nil {
+		return err
+	}
+	if err := c.Broker.validate(); err != nil {
 		return err
 	}
 

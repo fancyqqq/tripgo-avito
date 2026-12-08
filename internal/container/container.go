@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel"
 
 	"github.com/fancyqqq/tripgo-avito/internal/config"
+	"github.com/fancyqqq/tripgo-avito/internal/gateway/events"
 	grpctransport "github.com/fancyqqq/tripgo-avito/internal/grpc"
 	httptransport "github.com/fancyqqq/tripgo-avito/internal/http"
 	"github.com/fancyqqq/tripgo-avito/internal/http/health"
@@ -20,6 +21,7 @@ import (
 	finishhandler "github.com/fancyqqq/tripgo-avito/internal/http/trip/finish"
 	gethandler "github.com/fancyqqq/tripgo-avito/internal/http/trip/get"
 	listpositionshandler "github.com/fancyqqq/tripgo-avito/internal/http/trip/listpositions"
+	"github.com/fancyqqq/tripgo-avito/internal/infra/kafka"
 	"github.com/fancyqqq/tripgo-avito/internal/infra/postgres"
 	"github.com/fancyqqq/tripgo-avito/internal/infra/postgres/transaction"
 	"github.com/fancyqqq/tripgo-avito/internal/infra/telemetry"
@@ -43,6 +45,7 @@ type Container struct {
 	PositionScanner *positions.Scanner
 	pool            *pgxpool.Pool
 	push            pushGateway
+	producer        *kafka.Producer
 }
 
 func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Container, error) {
@@ -77,6 +80,11 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 	if err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("init stale check metrics: %w", err)
+	}
+	eventMetrics, err := telemetry.NewEventMetrics(meter)
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("init event metrics: %w", err)
 	}
 	pushClient, err := newPushGateway(cfg.Push)
 	if err != nil {
@@ -114,9 +122,19 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 		return nil, fmt.Errorf("init position scanner: %w", err)
 	}
 
+	producer, err := kafka.NewProducer(cfg.Broker.Brokers, cfg.Broker.RequestTimeout)
+	if err != nil {
+		positionScanner.Close()
+		positionWorkers.Close()
+		pushClient.Close()
+		pool.Close()
+		return nil, fmt.Errorf("init kafka producer: %w", err)
+	}
+	eventPublisher := events.New(producer, cfg.Broker.EventsTopic, eventMetrics, otel.Tracer(meterName), otel.GetTextMapPropagator(), now)
+
 	createUseCase := createusecase.New(tripRepo, idempotency.NewIdempotencyRepository(pool, cfg.Database.QueryTimeout), txManager, tripMetrics, now)
 	getUseCase := getusecase.New(tripRepo)
-	finishUseCase := finishusecase.New(tripRepo, txManager, tripMetrics, now)
+	finishUseCase := finishusecase.WithEvents(finishusecase.New(tripRepo, txManager, tripMetrics, now), eventPublisher, logger)
 	createPositionUseCase := createpositionusecase.New(
 		tripRepo, positionRepo, txManager, tripMetrics, positionWorkers, now,
 	)
@@ -131,6 +149,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 		positionWorkers.Close()
 		pushClient.Close()
 		pool.Close()
+		producer.Close()
 		return nil, fmt.Errorf("init grpc server: %w", err)
 	}
 
@@ -164,6 +183,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 		GRPCServer:      grpcServer,
 		pool:            pool,
 		push:            pushClient,
+		producer:        producer,
 		PositionWorkers: positionWorkers,
 		PositionScanner: positionScanner,
 	}, nil
@@ -172,6 +192,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 func (c *Container) Close() {
 	c.PositionScanner.Close()
 	c.PositionWorkers.Close()
+	c.producer.Close()
 	c.push.Close()
 	c.pool.Close()
 }

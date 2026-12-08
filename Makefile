@@ -54,6 +54,9 @@ generate:
 		-I contracts/proto contracts/proto/trip/v1/trip_service.proto contracts/proto/push/v1/push.proto
 	go tool mockgen -source internal/grpc/contract.go -destination internal/grpc/mocks_test.go -package grpc
 	go tool mockgen -destination internal/gateway/push/grpc_mocks_test.go -package push github.com/fancyqqq/tripgo-avito/internal/generated/push/v1 PushServiceClient
+	go tool mockgen -source internal/infra/kafka/contract.go -destination internal/infra/kafka/mocks_test.go -package kafka
+	go tool mockgen -source internal/gateway/events/contract.go -destination internal/gateway/events/mocks_test.go -package events
+	go tool mockgen -source internal/usecase/trip/finish/events_contract.go -destination internal/usecase/trip/finish/events_mocks_test.go -package finish_test
 	PATH="$$(dirname "$$(go tool -n mockgen)"):$$PATH" go generate ./...
 
 docker-build:
