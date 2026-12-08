@@ -42,7 +42,15 @@ generate:
 		-o internal/generated/api.gen.go \
 		-include-operation-ids createTrip,getTrip,finishTrip,createTripPosition,listTripPositions,health,ready \
 		$(OPENAPI_SPEC)
-	go generate ./...
+	protoc \
+		--plugin=protoc-gen-go="$$(go tool -n protoc-gen-go)" \
+		--plugin=protoc-gen-go-grpc="$$(go tool -n protoc-gen-go-grpc)" \
+		--go_out=internal/generated --go_opt=paths=source_relative \
+		--go_opt=Mpush/v1/push.proto=github.com/fancyqqq/tripgo-avito/internal/generated/push/v1 \
+		--go-grpc_out=internal/generated --go-grpc_opt=paths=source_relative \
+		--go-grpc_opt=Mpush/v1/push.proto=github.com/fancyqqq/tripgo-avito/internal/generated/push/v1 \
+		-I contracts/proto contracts/proto/trip/v1/trip_service.proto contracts/proto/push/v1/push.proto
+	PATH="$$(dirname "$$(go tool -n mockgen)"):$$PATH" go generate ./...
 
 docker-build:
 	docker build -f deploy/Dockerfile -t "$(IMAGE)" .
