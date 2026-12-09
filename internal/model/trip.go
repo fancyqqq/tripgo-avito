@@ -7,12 +7,18 @@ import (
 )
 
 type CreateTrip struct {
+	ID             uuid.UUID
 	IdempotencyKey *uuid.UUID
 	UserID         uuid.UUID
 	DriverID       uuid.UUID
 	Start          trip.Point
 	End            trip.Point
 	Price          int64
+}
+
+type CreateTripCommand struct {
+	CommandID uuid.UUID
+	Trip      CreateTrip
 }
 
 type CreateTripResult struct {

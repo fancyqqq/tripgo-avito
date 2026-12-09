@@ -11,6 +11,8 @@ import (
 )
 
 const (
+	commandsTopicEnv = "TRIP_COMMANDS_TOPIC"
+	invalidTopicName = "bad topic"
 	brokersEnv       = "BROKER_BROKERS"
 	brokerTimeoutEnv = "BROKER_REQUEST_TIMEOUT"
 	eventsTopicEnv   = "TRIP_EVENTS_TOPIC"
@@ -50,9 +52,17 @@ func TestBrokerInvalidSettings(t *testing.T) {
 		{key: brokerTimeoutEnv, value: "500ms"},
 		{key: eventsTopicEnv, value: "."},
 		{key: eventsTopicEnv, value: ".."},
-		{key: eventsTopicEnv, value: "bad topic"},
+		{key: eventsTopicEnv, value: invalidTopicName},
 		{key: eventsTopicEnv, value: "bad!topic"},
 		{key: eventsTopicEnv, value: strings.Repeat("t", 250)},
+		{key: "CONSUMER_WORKERS", value: "0"},
+		{key: "CONSUMER_BATCH_SIZE", value: "-1"},
+		{key: "CONSUMER_LAG_INTERVAL", value: "0s"},
+		{key: "COMMAND_REQUEST_TIMEOUT", value: "-1s"},
+		{key: "CONSUMER_GROUP", value: " "},
+		{key: commandsTopicEnv, value: invalidTopicName},
+		{key: "TRIP_COMMANDS_DLQ_TOPIC", value: invalidTopicName},
+		{key: commandsTopicEnv, value: "trip.events.v1"},
 	} {
 		t.Run(tc.key+"/"+tc.value, func(t *testing.T) {
 			setTestEnvironment(t)
@@ -61,6 +71,27 @@ func TestBrokerInvalidSettings(t *testing.T) {
 				t.Fatalf("Load = %v, want %s error", err, tc.key)
 			}
 		})
+	}
+}
+
+func TestConsumerDefaultsAndOverrides(t *testing.T) {
+	setTestEnvironment(t)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Broker.CommandsTopic != "trip.commands.v1" || cfg.Broker.DLQTopic != "trip.commands.v1.dlq" || cfg.Broker.ConsumerGroup != "trip-service" ||
+		cfg.Broker.Workers != 4 || cfg.Broker.BatchSize != 100 || cfg.Broker.LagInterval != 15*time.Second || cfg.Broker.CommandTimeout != 10*time.Second {
+		t.Fatalf("unexpected consumer defaults: %+v", cfg.Broker)
+	}
+	t.Setenv("CONSUMER_GROUP", "test-group")
+	t.Setenv("CONSUMER_WORKERS", "2")
+	t.Setenv("CONSUMER_BATCH_SIZE", "20")
+	t.Setenv("CONSUMER_LAG_INTERVAL", "5s")
+	t.Setenv("COMMAND_REQUEST_TIMEOUT", "7s")
+	cfg, err = config.Load()
+	if err != nil || cfg.Broker.ConsumerGroup != "test-group" || cfg.Broker.Workers != 2 || cfg.Broker.BatchSize != 20 || cfg.Broker.LagInterval != 5*time.Second || cfg.Broker.CommandTimeout != 7*time.Second {
+		t.Fatalf("consumer overrides: %+v, %v", cfg.Broker, err)
 	}
 }
 

@@ -63,7 +63,7 @@ func run() (runErr error) {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
 		if c != nil {
-			runErr = errors.Join(runErr, shutdown(shutdownCtx, []networkServer{c.HTTPServer, c.GRPCServer}, c.PositionScanner, c.PositionWorkers, c.Close))
+			runErr = errors.Join(runErr, shutdown(shutdownCtx, []networkServer{c.HTTPServer, c.GRPCServer}, c.PositionScanner, c.PositionWorkers, c.Close, c.CommandConsumer))
 			servers.Wait()
 		}
 		flushTelemetry(shutdownCtx, logger, shutdownTelemetry)
@@ -81,6 +81,9 @@ func run() (runErr error) {
 	}
 	if err := c.PositionScanner.Start(appCtx); err != nil {
 		return fmt.Errorf("start position scanner: %w", err)
+	}
+	if err := c.CommandConsumer.Start(appCtx); err != nil {
+		return fmt.Errorf("start command consumer: %w", err)
 	}
 	var listenConfig net.ListenConfig
 	grpcListener, err := listenConfig.Listen(ctx, "tcp", cfg.GRPC.Addr)

@@ -57,6 +57,8 @@ generate:
 	go tool mockgen -source internal/infra/kafka/contract.go -destination internal/infra/kafka/mocks_test.go -package kafka
 	go tool mockgen -source internal/gateway/events/contract.go -destination internal/gateway/events/mocks_test.go -package events
 	go tool mockgen -source internal/usecase/trip/finish/events_contract.go -destination internal/usecase/trip/finish/events_mocks_test.go -package finish_test
+	go tool mockgen -source internal/consumer/tripcommands/contract.go -destination internal/consumer/tripcommands/mocks_test.go -package tripcommands
+	go tool mockgen -source internal/usecase/trip/createcommand/contract.go -destination internal/usecase/trip/createcommand/mocks_test.go -package createcommand
 	PATH="$$(dirname "$$(go tool -n mockgen)"):$$PATH" go generate ./...
 
 docker-build:

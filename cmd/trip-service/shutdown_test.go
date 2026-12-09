@@ -162,3 +162,47 @@ func TestShutdownStopsBothServersBeforeBackgroundWorkers(t *testing.T) {
 		t.Fatal("resources were not closed")
 	}
 }
+
+func TestShutdownDrainsConsumerAlongsideServers(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+	server := NewMockhttpServer(ctrl)
+	consumer, scanner, workers := NewMockbackgroundWorker(ctrl), NewMockbackgroundWorker(ctrl), NewMockbackgroundWorker(ctrl)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	serverEntered, consumerEntered := make(chan struct{}), make(chan struct{})
+	server.EXPECT().Shutdown(ctx).DoAndReturn(func(ctx context.Context) error {
+		close(serverEntered)
+		select {
+		case <-consumerEntered:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	consumer.EXPECT().Shutdown(ctx).DoAndReturn(func(ctx context.Context) error {
+		close(consumerEntered)
+		select {
+		case <-serverEntered:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	consumerClosed := false
+	consumer.EXPECT().Close().Do(func() { consumerClosed = true })
+	gomock.InOrder(scanner.EXPECT().Shutdown(ctx).DoAndReturn(func(context.Context) error {
+		if !consumerClosed {
+			t.Error("scanner stopped before consumer was joined")
+		}
+		return nil
+	}),
+		scanner.EXPECT().Close(), workers.EXPECT().Shutdown(ctx).Return(nil), workers.EXPECT().Close())
+	if err := shutdown(ctx, []networkServer{server}, scanner, workers, func() {
+		if !consumerClosed {
+			t.Error("resources closed before consumer")
+		}
+	}, consumer); err != nil {
+		t.Fatal(err)
+	}
+}

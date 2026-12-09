@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel"
 
 	"github.com/fancyqqq/tripgo-avito/internal/config"
+	"github.com/fancyqqq/tripgo-avito/internal/consumer/tripcommands"
 	"github.com/fancyqqq/tripgo-avito/internal/gateway/events"
 	grpctransport "github.com/fancyqqq/tripgo-avito/internal/grpc"
 	httptransport "github.com/fancyqqq/tripgo-avito/internal/http"
@@ -27,8 +28,10 @@ import (
 	"github.com/fancyqqq/tripgo-avito/internal/infra/telemetry"
 	"github.com/fancyqqq/tripgo-avito/internal/repository/idempotency"
 	positionrepository "github.com/fancyqqq/tripgo-avito/internal/repository/position"
+	"github.com/fancyqqq/tripgo-avito/internal/repository/processedcommands"
 	triprepository "github.com/fancyqqq/tripgo-avito/internal/repository/trip"
 	createusecase "github.com/fancyqqq/tripgo-avito/internal/usecase/trip/create"
+	"github.com/fancyqqq/tripgo-avito/internal/usecase/trip/createcommand"
 	createpositionusecase "github.com/fancyqqq/tripgo-avito/internal/usecase/trip/createposition"
 	finishusecase "github.com/fancyqqq/tripgo-avito/internal/usecase/trip/finish"
 	getusecase "github.com/fancyqqq/tripgo-avito/internal/usecase/trip/get"
@@ -41,6 +44,7 @@ const meterName = "github.com/fancyqqq/tripgo-avito"
 type Container struct {
 	HTTPServer      *http.Server
 	GRPCServer      *grpctransport.Server
+	CommandConsumer *kafka.Consumer
 	PositionWorkers *positions.Pool
 	PositionScanner *positions.Scanner
 	pool            *pgxpool.Pool
@@ -85,6 +89,11 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 	if err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("init event metrics: %w", err)
+	}
+	commandMetrics, err := telemetry.NewCommandMetrics(meter)
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("init command metrics: %w", err)
 	}
 	pushClient, err := newPushGateway(cfg.Push)
 	if err != nil {
@@ -153,6 +162,23 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 		return nil, fmt.Errorf("init grpc server: %w", err)
 	}
 
+	commandUseCase := createcommand.New(createUseCase, processedcommands.New(pool, cfg.Database.QueryTimeout), txManager)
+	commandHandler := tripcommands.New(commandUseCase, producer, cfg.Broker.DLQTopic, commandMetrics,
+		logger, otel.Tracer(meterName), otel.GetTextMapPropagator(), cfg.Broker.CommandTimeout, now)
+	commandConsumer, err := kafka.NewConsumer(ctx, kafka.ConsumerConfig{
+		Brokers: cfg.Broker.Brokers, Topic: cfg.Broker.CommandsTopic, Group: cfg.Broker.ConsumerGroup,
+		Workers: cfg.Broker.Workers, BatchSize: cfg.Broker.BatchSize, RequestTimeout: cfg.Broker.RequestTimeout, LagInterval: cfg.Broker.LagInterval,
+	}, commandHandler, commandMetrics, logger)
+	if err != nil {
+		grpcServer.Close()
+		positionScanner.Close()
+		positionWorkers.Close()
+		producer.Close()
+		pushClient.Close()
+		pool.Close()
+		return nil, fmt.Errorf("init command consumer: %w", err)
+	}
+
 	server := httptransport.NewServer(
 		createhandler.New(createUseCase, logger),
 		gethandler.New(getUseCase, logger),
@@ -181,6 +207,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 			IdleTimeout:       cfg.HTTP.IdleTimeout,
 		},
 		GRPCServer:      grpcServer,
+		CommandConsumer: commandConsumer,
 		pool:            pool,
 		push:            pushClient,
 		producer:        producer,
@@ -190,6 +217,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 }
 
 func (c *Container) Close() {
+	c.CommandConsumer.Close()
 	c.PositionScanner.Close()
 	c.PositionWorkers.Close()
 	c.producer.Close()

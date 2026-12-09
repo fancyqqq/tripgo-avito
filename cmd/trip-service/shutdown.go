@@ -7,8 +7,20 @@ import (
 	"sync"
 )
 
-func shutdown(ctx context.Context, servers []networkServer, scanner, workers backgroundWorker, closeResources func()) error {
-	serverErr := shutdownServers(ctx, servers)
+func shutdown(ctx context.Context, servers []networkServer, scanner, workers backgroundWorker, closeResources func(), consumers ...backgroundWorker) error {
+	results := make([]error, len(consumers)+1)
+	var joined sync.WaitGroup
+	joined.Go(func() { results[0] = shutdownServers(ctx, servers) })
+	for i, consumer := range consumers {
+		joined.Go(func() {
+			if err := consumer.Shutdown(ctx); err != nil {
+				results[i+1] = fmt.Errorf("shutdown consumer: %w", err)
+			}
+			consumer.Close()
+		})
+	}
+	joined.Wait()
+	serverErr := errors.Join(results...)
 	var scannerErr, workersErr error
 	if err := scanner.Shutdown(ctx); err != nil {
 		scannerErr = fmt.Errorf("shutdown position scanner: %w", err)
