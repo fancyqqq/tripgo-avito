@@ -11,11 +11,12 @@ import (
 )
 
 const (
-	commandsTopicEnv = "TRIP_COMMANDS_TOPIC"
-	invalidTopicName = "bad topic"
-	brokersEnv       = "BROKER_BROKERS"
-	brokerTimeoutEnv = "BROKER_REQUEST_TIMEOUT"
-	eventsTopicEnv   = "TRIP_EVENTS_TOPIC"
+	testBrokerAddress = "localhost:19092"
+	commandsTopicEnv  = "TRIP_COMMANDS_TOPIC"
+	invalidTopicName  = "bad topic"
+	brokersEnv        = "BROKER_BROKERS"
+	brokerTimeoutEnv  = "BROKER_REQUEST_TIMEOUT"
+	eventsTopicEnv    = "TRIP_EVENTS_TOPIC"
 )
 
 func TestBrokerDefaultsAndOverrides(t *testing.T) {
@@ -26,7 +27,7 @@ func TestBrokerDefaultsAndOverrides(t *testing.T) {
 		}
 	}
 	cfg, err := config.Load()
-	if err != nil || cfg.Broker.EventsTopic != "trip.events.v1" || cfg.Broker.RequestTimeout != 3*time.Second || !reflect.DeepEqual(cfg.Broker.Brokers, []string{"localhost:19092"}) {
+	if err != nil || cfg.Broker.EventsTopic != "trip.events.v1" || cfg.Broker.RequestTimeout != 3*time.Second || !reflect.DeepEqual(cfg.Broker.Brokers, []string{testBrokerAddress}) {
 		t.Fatalf("default Broker = %+v, %v", cfg.Broker, err)
 	}
 	t.Setenv(brokersEnv, "broker1:9092,[::1]:9093")
@@ -92,6 +93,21 @@ func TestConsumerDefaultsAndOverrides(t *testing.T) {
 	cfg, err = config.Load()
 	if err != nil || cfg.Broker.ConsumerGroup != "test-group" || cfg.Broker.Workers != 2 || cfg.Broker.BatchSize != 20 || cfg.Broker.LagInterval != 5*time.Second || cfg.Broker.CommandTimeout != 7*time.Second {
 		t.Fatalf("consumer overrides: %+v, %v", cfg.Broker, err)
+	}
+}
+
+func TestBrokerDialAddressMap(t *testing.T) {
+	setTestEnvironment(t)
+	t.Setenv("BROKER_DIAL_ADDRESS_MAP", "localhost:19092=broker:9092,other:9092=[::1]:9093")
+	cfg, err := config.Load()
+	if err != nil || !reflect.DeepEqual(cfg.Broker.DialAddressMap, map[string]string{testBrokerAddress: "broker:9092", "other:9092": "[::1]:9093"}) {
+		t.Fatalf("address map: %v, %v", cfg.Broker.DialAddressMap, err)
+	}
+	for _, value := range []string{"localhost=broker:9092", "localhost:9092=broken", "localhost:0=broker:9092"} {
+		t.Setenv("BROKER_DIAL_ADDRESS_MAP", value)
+		if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "BROKER_DIAL_ADDRESS_MAP") {
+			t.Errorf("invalid map accepted: %s, %v", value, err)
+		}
 	}
 }
 

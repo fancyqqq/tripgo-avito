@@ -49,14 +49,17 @@ type Consumer struct {
 	done         chan struct{}
 }
 
-func NewConsumer(ctx context.Context, cfg ConsumerConfig, handler commandHandler, metrics lagMetrics, logger *slog.Logger) (*Consumer, error) {
+func NewConsumer(ctx context.Context, cfg ConsumerConfig, handler commandHandler, metrics lagMetrics, logger *slog.Logger, options ...kgo.Opt) (*Consumer, error) {
 	if len(cfg.Brokers) == 0 || cfg.Topic == "" || cfg.Group == "" || cfg.Workers <= 0 || cfg.BatchSize <= 0 || cfg.RequestTimeout <= 0 || cfg.LagInterval <= 0 {
 		return nil, fmt.Errorf("invalid kafka consumer configuration")
 	}
 	clientCtx, clientCancel := context.WithCancel(context.WithoutCancel(ctx))
-	cl, err := kgo.NewClient(kgo.WithContext(clientCtx), kgo.SeedBrokers(cfg.Brokers...), kgo.ConsumerGroup(cfg.Group),
+	options = append([]kgo.Opt{
+		kgo.WithContext(clientCtx), kgo.SeedBrokers(cfg.Brokers...), kgo.ConsumerGroup(cfg.Group),
 		kgo.ConsumeTopics(cfg.Topic), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()), kgo.DisableAutoCommit(),
-		kgo.BlockRebalanceOnPoll(), kgo.DialTimeout(cfg.RequestTimeout), kgo.RequestTimeoutOverhead(cfg.RequestTimeout))
+		kgo.BlockRebalanceOnPoll(), kgo.DialTimeout(cfg.RequestTimeout), kgo.RequestTimeoutOverhead(cfg.RequestTimeout),
+	}, options...)
+	cl, err := kgo.NewClient(options...)
 	if err != nil {
 		clientCancel()
 		return nil, fmt.Errorf("init kafka consumer: %w", err)

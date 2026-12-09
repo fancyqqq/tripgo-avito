@@ -19,6 +19,8 @@ DOCKER_DATABASE_URL ?= postgres://tripgo:tripgo@$(DOCKER_NODE):30403/tripgo?sslm
 DOCKER_PUSH_HTTP_URL ?= http://$(DOCKER_NODE):30408
 DOCKER_PUSH_GRPC_ADDR ?= $(DOCKER_NODE):30409
 DOCKER_OTLP_ENDPOINT ?= http://$(DOCKER_NODE):30406
+DOCKER_BROKER_BROKERS ?= $(DOCKER_NODE):30402
+DOCKER_BROKER_DIAL_ADDRESS_MAP ?= $(BROKER_BROKERS)=$(DOCKER_BROKER_BROKERS)
 
 .PHONY: build run migrate migrate-down migrate-status generate docker-build docker-run lint fmt test test-integration test-position-pool-load cover test-mutation
 
@@ -72,6 +74,8 @@ docker-run:
 		-e DATABASE_URL='$(DOCKER_DATABASE_URL)' \
 		-e PUSH_HTTP_URL='$(DOCKER_PUSH_HTTP_URL)' \
 		-e PUSH_GRPC_ADDR='$(DOCKER_PUSH_GRPC_ADDR)' \
+		-e BROKER_BROKERS='$(DOCKER_BROKER_BROKERS)' \
+		-e BROKER_DIAL_ADDRESS_MAP='$(DOCKER_BROKER_DIAL_ADDRESS_MAP)' \
 		-e OTEL_EXPORTER_OTLP_ENDPOINT='$(DOCKER_OTLP_ENDPOINT)' \
 		"$(IMAGE)"
 

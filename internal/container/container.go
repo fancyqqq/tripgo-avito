@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel"
 
 	"github.com/fancyqqq/tripgo-avito/internal/config"
@@ -131,7 +132,8 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 		return nil, fmt.Errorf("init position scanner: %w", err)
 	}
 
-	producer, err := kafka.NewProducer(cfg.Broker.Brokers, cfg.Broker.RequestTimeout)
+	dialer := kafka.MappedDialer(cfg.Broker.DialAddressMap, cfg.Broker.RequestTimeout)
+	producer, err := kafka.NewProducer(cfg.Broker.Brokers, cfg.Broker.RequestTimeout, kgo.Dialer(dialer))
 	if err != nil {
 		positionScanner.Close()
 		positionWorkers.Close()
@@ -168,7 +170,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 	commandConsumer, err := kafka.NewConsumer(ctx, kafka.ConsumerConfig{
 		Brokers: cfg.Broker.Brokers, Topic: cfg.Broker.CommandsTopic, Group: cfg.Broker.ConsumerGroup,
 		Workers: cfg.Broker.Workers, BatchSize: cfg.Broker.BatchSize, RequestTimeout: cfg.Broker.RequestTimeout, LagInterval: cfg.Broker.LagInterval,
-	}, commandHandler, commandMetrics, logger)
+	}, commandHandler, commandMetrics, logger, kgo.Dialer(dialer))
 	if err != nil {
 		grpcServer.Close()
 		positionScanner.Close()

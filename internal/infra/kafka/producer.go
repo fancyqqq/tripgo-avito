@@ -25,14 +25,14 @@ type Producer struct {
 	timeout time.Duration
 }
 
-func NewProducer(brokers []string, timeout time.Duration) (*Producer, error) {
+func NewProducer(brokers []string, timeout time.Duration, options ...kgo.Opt) (*Producer, error) {
 	if len(brokers) == 0 {
 		return nil, fmt.Errorf("kafka brokers must not be empty")
 	}
 	if timeout < time.Second {
 		return nil, fmt.Errorf("kafka request timeout must be at least 1s")
 	}
-	cl, err := kgo.NewClient(
+	options = append([]kgo.Opt{
 		kgo.SeedBrokers(brokers...),
 		kgo.RequiredAcks(kgo.AllISRAcks()),
 		kgo.AllowIdempotentProduceCancellation(),
@@ -40,7 +40,8 @@ func NewProducer(brokers []string, timeout time.Duration) (*Producer, error) {
 		kgo.ProduceRequestTimeout(timeout),
 		kgo.RequestTimeoutOverhead(timeout),
 		kgo.DialTimeout(timeout),
-	)
+	}, options...)
+	cl, err := kgo.NewClient(options...)
 	if err != nil {
 		return nil, fmt.Errorf("init kafka producer: %w", err)
 	}
