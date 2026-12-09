@@ -12,10 +12,16 @@ type Config struct {
 	LogLevel        string        `env:"LOG_LEVEL,required,notEmpty"`
 	ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT,required,notEmpty"`
 
+	GRPC      GRPCConfig
 	HTTP      HTTPConfig
 	Database  DatabaseConfig
 	Positions PositionsConfig
 	Push      PushConfig
+	Broker    BrokerConfig
+}
+
+type GRPCConfig struct {
+	Addr string `env:"GRPC_ADDR,required,notEmpty"`
 }
 
 type HTTPConfig struct {
@@ -82,6 +88,9 @@ func (c Config) Validate() error {
 	}
 
 	if err := c.Push.validate(); err != nil {
+		return err
+	}
+	if err := c.Broker.validate(); err != nil {
 		return err
 	}
 

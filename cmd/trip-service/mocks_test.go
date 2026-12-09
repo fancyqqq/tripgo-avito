@@ -16,6 +16,44 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
+// MocknetworkServer is a mock of networkServer interface.
+type MocknetworkServer struct {
+	ctrl     *gomock.Controller
+	recorder *MocknetworkServerMockRecorder
+	isgomock struct{}
+}
+
+// MocknetworkServerMockRecorder is the mock recorder for MocknetworkServer.
+type MocknetworkServerMockRecorder struct {
+	mock *MocknetworkServer
+}
+
+// NewMocknetworkServer creates a new mock instance.
+func NewMocknetworkServer(ctrl *gomock.Controller) *MocknetworkServer {
+	mock := &MocknetworkServer{ctrl: ctrl}
+	mock.recorder = &MocknetworkServerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MocknetworkServer) EXPECT() *MocknetworkServerMockRecorder {
+	return m.recorder
+}
+
+// Shutdown mocks base method.
+func (m *MocknetworkServer) Shutdown(ctx context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Shutdown", ctx)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Shutdown indicates an expected call of Shutdown.
+func (mr *MocknetworkServerMockRecorder) Shutdown(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Shutdown", reflect.TypeOf((*MocknetworkServer)(nil).Shutdown), ctx)
+}
+
 // MockhttpServer is a mock of httpServer interface.
 type MockhttpServer struct {
 	ctrl     *gomock.Controller

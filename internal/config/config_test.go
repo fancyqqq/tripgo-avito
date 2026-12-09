@@ -16,6 +16,8 @@ const (
 	queueSizeEnv          = "POSITION_QUEUE_SIZE"
 	pushURLEnv            = "PUSH_HTTP_URL"
 	pushTimeoutEnv        = "PUSH_REQUEST_TIMEOUT"
+	pushTransportEnv      = "PUSH_TRANSPORT"
+	pushGRPCAddrEnv       = "PUSH_GRPC_ADDR"
 	validationErrorPrefix = "validate config:"
 	parseErrorPrefix      = "parse config:"
 	negativeDuration      = "-1s"
@@ -29,6 +31,18 @@ func setTestEnvironment(t *testing.T) {
 		"LOG_LEVEL":                  "info",
 		"SHUTDOWN_TIMEOUT":           "10s",
 		"HTTP_ADDR":                  ":8080",
+		"GRPC_ADDR":                  ":9091",
+		"BROKER_BROKERS":             testBrokerAddress,
+		"BROKER_DIAL_ADDRESS_MAP":    "",
+		"BROKER_REQUEST_TIMEOUT":     "",
+		"TRIP_EVENTS_TOPIC":          "",
+		commandsTopicEnv:             "",
+		"TRIP_COMMANDS_DLQ_TOPIC":    "",
+		"CONSUMER_GROUP":             "",
+		"CONSUMER_WORKERS":           "",
+		"CONSUMER_BATCH_SIZE":        "",
+		"CONSUMER_LAG_INTERVAL":      "",
+		"COMMAND_REQUEST_TIMEOUT":    "",
 		"HTTP_READ_TIMEOUT":          "",
 		"HTTP_READ_HEADER_TIMEOUT":   "",
 		"HTTP_WRITE_TIMEOUT":         "",
@@ -45,6 +59,8 @@ func setTestEnvironment(t *testing.T) {
 		queueSizeEnv:                 "",
 		pushURLEnv:                   "http://localhost:23809",
 		pushTimeoutEnv:               "",
+		pushTransportEnv:             config.PushTransportHTTP,
+		pushGRPCAddrEnv:              "",
 	}
 	for name, value := range values {
 		t.Setenv(name, value)
@@ -108,6 +124,7 @@ func TestLoadPositionOverrides(t *testing.T) {
 		t.Fatalf("Positions = %+v, want %+v", cfg.Positions, wantPositions)
 	}
 	wantPush := config.PushConfig{
+		Transport:      config.PushTransportHTTP,
 		HTTPURL:        "https://push.example.com/api",
 		RequestTimeout: 750 * time.Millisecond,
 	}
@@ -139,7 +156,7 @@ func TestLoadRejectsInvalidPositionSettings(t *testing.T) {
 		{name: "invalid workers", key: workersEnv, value: "four", prefix: parseErrorPrefix, wantName: "Workers"},
 		{name: "fractional queue size", key: queueSizeEnv, value: "1.5", prefix: parseErrorPrefix, wantName: "QueueSize"},
 		{name: "invalid push timeout", key: pushTimeoutEnv, value: "soon", prefix: parseErrorPrefix, wantName: "RequestTimeout"},
-		{name: "empty URL", key: pushURLEnv, value: "", prefix: parseErrorPrefix},
+		{name: "empty URL", key: pushURLEnv, value: "", prefix: validationErrorPrefix},
 		{name: "relative URL", key: pushURLEnv, value: "localhost:23809", prefix: validationErrorPrefix},
 		{name: "unsupported URL scheme", key: pushURLEnv, value: "ftp://localhost", prefix: validationErrorPrefix},
 		{name: "URL without hostname", key: pushURLEnv, value: "http://:23809", prefix: validationErrorPrefix},
@@ -177,5 +194,31 @@ func TestLoadRequiresPushURL(t *testing.T) {
 	_, err := config.Load()
 	if err == nil || !strings.Contains(err.Error(), pushURLEnv) {
 		t.Fatalf("Load error = %v, want missing PUSH_HTTP_URL", err)
+	}
+}
+
+func TestLoadGRPCAddress(t *testing.T) {
+	setTestEnvironment(t)
+	t.Setenv("GRPC_ADDR", "127.0.0.1:19091")
+	cfg, err := config.Load()
+	if err != nil || cfg.GRPC.Addr != "127.0.0.1:19091" {
+		t.Fatalf("GRPC = %+v, error %v", cfg.GRPC, err)
+	}
+}
+
+func TestLoadRequiresGRPCAddress(t *testing.T) {
+	for _, name := range []string{"empty", "missing"} {
+		t.Run(name, func(t *testing.T) {
+			setTestEnvironment(t)
+			t.Setenv("GRPC_ADDR", "")
+			if name == "missing" {
+				if err := os.Unsetenv("GRPC_ADDR"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "GRPC_ADDR") {
+				t.Fatalf("Load = %v, want GRPC_ADDR error", err)
+			}
+		})
 	}
 }

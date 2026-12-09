@@ -208,7 +208,7 @@ func TestShutdownDrainsLoadedPipelineAfterCurrentHTTPRequest(t *testing.T) {
 	result, joined := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(joined)
-		result <- shutdown(ctx, observedHTTPServer{Server: server.Config, stopping: stopping}, f.scanner, f.workers, func() { f.closeResources(t) })
+		result <- shutdown(ctx, []networkServer{observedHTTPServer{Server: server.Config, stopping: stopping}}, f.scanner, f.workers, func() { f.closeResources(t) })
 	}()
 	t.Cleanup(func() { cancel(); await(t, joined) })
 	await(t, stopping)
@@ -268,7 +268,7 @@ func TestShutdownExpiredBudgetCancelsHTTPAndPushRequests(t *testing.T) {
 	await(t, entered)
 	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(1, 0))
 	defer cancel()
-	err := shutdown(ctx, server.Config, f.scanner, f.workers, func() { f.closeResources(t) })
+	err := shutdown(ctx, []networkServer{server.Config}, f.scanner, f.workers, func() { f.closeResources(t) })
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("shutdown: %v", err)
 	}

@@ -4,16 +4,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 )
 
-func shutdown(ctx context.Context, server httpServer, scanner, workers backgroundWorker, closeResources func()) error {
-	var httpErr, scannerErr, workersErr error
-	if err := server.Shutdown(ctx); err != nil {
-		httpErr = fmt.Errorf("shutdown HTTP server: %w", err)
-		if err := server.Close(); err != nil {
-			httpErr = errors.Join(httpErr, fmt.Errorf("force close HTTP server: %w", err))
-		}
+func shutdown(ctx context.Context, servers []networkServer, scanner, workers backgroundWorker, closeResources func(), consumers ...backgroundWorker) error {
+	results := make([]error, len(consumers)+1)
+	var joined sync.WaitGroup
+	joined.Go(func() { results[0] = shutdownServers(ctx, servers) })
+	for i, consumer := range consumers {
+		joined.Go(func() {
+			if err := consumer.Shutdown(ctx); err != nil {
+				results[i+1] = fmt.Errorf("shutdown consumer: %w", err)
+			}
+			consumer.Close()
+		})
 	}
+	joined.Wait()
+	serverErr := errors.Join(results...)
+	var scannerErr, workersErr error
 	if err := scanner.Shutdown(ctx); err != nil {
 		scannerErr = fmt.Errorf("shutdown position scanner: %w", err)
 	}
@@ -23,5 +31,24 @@ func shutdown(ctx context.Context, server httpServer, scanner, workers backgroun
 	}
 	workers.Close()
 	closeResources()
-	return errors.Join(httpErr, scannerErr, workersErr)
+	return errors.Join(serverErr, scannerErr, workersErr)
+}
+
+func shutdownServers(ctx context.Context, servers []networkServer) error {
+	results := make([]error, len(servers))
+	var joined sync.WaitGroup
+	for i, server := range servers {
+		joined.Go(func() {
+			if err := server.Shutdown(ctx); err != nil {
+				results[i] = fmt.Errorf("shutdown server: %w", err)
+				if closer, ok := server.(httpServer); ok {
+					if err := closer.Close(); err != nil {
+						results[i] = errors.Join(results[i], fmt.Errorf("force close server: %w", err))
+					}
+				}
+			}
+		})
+	}
+	joined.Wait()
+	return errors.Join(results...)
 }

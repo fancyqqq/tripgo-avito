@@ -26,7 +26,11 @@ func New(repo tripRepository, idempotency idempotencyRepository, tx txManager, m
 }
 
 func (u *UseCase) Execute(ctx context.Context, in model.CreateTrip) (model.CreateTripResult, error) {
-	t, err := trip.New(uuid.New(), in.UserID, in.DriverID, in.Start, in.End, in.Price, u.now())
+	id := in.ID
+	if id == uuid.Nil {
+		id = uuid.New()
+	}
+	t, err := trip.New(id, in.UserID, in.DriverID, in.Start, in.End, in.Price, u.now())
 	if err != nil {
 		return model.CreateTripResult{}, err
 	}
