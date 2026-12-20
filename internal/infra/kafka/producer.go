@@ -55,7 +55,15 @@ func (p *Producer) Publish(ctx context.Context, message Message) error {
 	for i, header := range message.Headers {
 		record.Headers[i] = kgo.RecordHeader{Key: header.Key, Value: header.Value}
 	}
-	if err := p.client.ProduceSync(ctx, record).FirstErr(); err != nil {
+	result := make(chan error, 1)
+	p.client.TryProduce(ctx, record, func(_ *kgo.Record, err error) { result <- err })
+	var err error
+	select {
+	case err = <-result:
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	if err != nil {
 		return fmt.Errorf("publish kafka message to %s: %w", message.Topic, err)
 	}
 	return nil

@@ -192,3 +192,77 @@ func waitForCondition(t *testing.T, ctx context.Context, condition func() bool) 
 		}
 	}
 }
+
+func TestNewCommandsProgressWhileAnotherPartitionWaitsForDatabase(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, writer, admin := isolatedCommands(t, cfg)
+	cfg.Broker.Workers, cfg.Broker.BatchSize = 2, 1
+	cfg.Database.QueryTimeout, cfg.Broker.CommandTimeout = 12*time.Second, 15*time.Second
+	app := newEventApp(t, cfg)
+	user := uuid.New()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(app.ctx), 5*time.Second)
+		defer cancel()
+		if _, err := app.app.pool.Exec(ctx, "DELETE FROM trips WHERE user_id = $1", user); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := app.app.CommandConsumer.Start(app.ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer app.app.CommandConsumer.Close()
+	tx, err := app.app.pool.Begin(app.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(app.ctx)) }()
+	blocked := uuid.New()
+	if _, err := tx.Exec(app.ctx, "INSERT INTO processed_commands (command_id, trip_id) VALUES ($1,$2)", blocked, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	send := func(partition int32, id uuid.UUID) {
+		t.Helper()
+		driver := uuid.New()
+		record := &kgo.Record{Topic: cfg.Broker.CommandsTopic, Partition: partition, Key: []byte(driver.String()), Value: commandBody(t, id, user, driver, 100)}
+		if err := writer.ProduceSync(app.ctx, record).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(0, blocked)
+	waitForCondition(t, app.ctx, func() bool {
+		var waiting bool
+		err := tx.QueryRow(app.ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid)))").Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return waiting
+	})
+	send(0, uuid.New())
+	send(1, uuid.New())
+	send(1, uuid.New())
+	ctx, cancel := context.WithTimeout(app.ctx, 5*time.Second)
+	defer cancel()
+	waitForCondition(t, ctx, func() bool {
+		offsets, err := admin.FetchOffsets(ctx, cfg.Broker.ConsumerGroup)
+		return err == nil && offsets[cfg.Broker.CommandsTopic][1].At == 2
+	})
+	checkTrips := func(want int) {
+		t.Helper()
+		var count int
+		if err := app.app.pool.QueryRow(app.ctx, "SELECT count(*) FROM trips WHERE user_id = $1", user).Scan(&count); err != nil || count != want {
+			t.Fatalf("trips = %d, want %d: %v", count, want, err)
+		}
+	}
+	checkTrips(2)
+	if err := tx.Rollback(app.ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, app.ctx, func() bool {
+		offsets, err := admin.FetchOffsets(app.ctx, cfg.Broker.ConsumerGroup)
+		return err == nil && offsets[cfg.Broker.CommandsTopic][0].At == 2
+	})
+	checkTrips(4)
+}

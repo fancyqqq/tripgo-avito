@@ -184,7 +184,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 	server := httptransport.NewServer(
 		createhandler.New(createUseCase, logger),
 		gethandler.New(getUseCase, logger),
-		finishhandler.New(finishUseCase, logger),
+		finishhandler.New(finishUseCase, logger, cfg.HTTP.WriteTimeout),
 		createpositionhandler.New(createPositionUseCase, logger),
 		listpositionshandler.New(listPositionsUseCase, logger),
 		health.New(pool, cfg.Database.QueryTimeout, logger),

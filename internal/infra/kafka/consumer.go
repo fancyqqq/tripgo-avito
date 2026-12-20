@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -34,19 +35,20 @@ type ConsumerConfig struct {
 }
 
 type Consumer struct {
-	config       ConsumerConfig
-	client       consumerClient
-	admin        lagReader
-	handler      commandHandler
-	metrics      lagMetrics
-	logger       *slog.Logger
-	mu           sync.Mutex
-	started      bool
-	closed       bool
-	pollCancel   context.CancelFunc
-	workCancel   context.CancelFunc
-	clientCancel context.CancelFunc
-	done         chan struct{}
+	config           ConsumerConfig
+	client           consumerClient
+	admin            lagReader
+	handler          commandHandler
+	metrics          lagMetrics
+	logger           *slog.Logger
+	mu               sync.Mutex
+	started          bool
+	closed           bool
+	pollCancel       context.CancelFunc
+	workCancel       context.CancelFunc
+	clientCancel     context.CancelFunc
+	done             chan struct{}
+	rebalancePending atomic.Bool
 }
 
 func NewConsumer(ctx context.Context, cfg ConsumerConfig, handler commandHandler, metrics lagMetrics, logger *slog.Logger, options ...kgo.Opt) (*Consumer, error) {
@@ -54,20 +56,21 @@ func NewConsumer(ctx context.Context, cfg ConsumerConfig, handler commandHandler
 		return nil, fmt.Errorf("invalid kafka consumer configuration")
 	}
 	clientCtx, clientCancel := context.WithCancel(context.WithoutCancel(ctx))
+	c := &Consumer{config: cfg, handler: handler, metrics: metrics, logger: logger, clientCancel: clientCancel, done: make(chan struct{})}
 	options = append([]kgo.Opt{
 		kgo.WithContext(clientCtx), kgo.SeedBrokers(cfg.Brokers...), kgo.ConsumerGroup(cfg.Group),
 		kgo.ConsumeTopics(cfg.Topic), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()), kgo.DisableAutoCommit(),
-		kgo.BlockRebalanceOnPoll(), kgo.DialTimeout(cfg.RequestTimeout), kgo.RequestTimeoutOverhead(cfg.RequestTimeout),
+		kgo.BlockRebalanceOnPoll(), kgo.FetchMaxWait(100 * time.Millisecond),
+		kgo.OnPartitionsCallbackBlocked(func(context.Context, *kgo.Client) { c.rebalancePending.Store(true) }),
+		kgo.DialTimeout(cfg.RequestTimeout), kgo.RequestTimeoutOverhead(cfg.RequestTimeout),
 	}, options...)
 	cl, err := kgo.NewClient(options...)
 	if err != nil {
 		clientCancel()
 		return nil, fmt.Errorf("init kafka consumer: %w", err)
 	}
-	return &Consumer{
-		config: cfg, client: cl, admin: kadm.NewClient(cl), handler: handler, metrics: metrics,
-		logger: logger, clientCancel: clientCancel, done: make(chan struct{}),
-	}, nil
+	c.client, c.admin = cl, kadm.NewClient(cl)
+	return c, nil
 }
 
 func (c *Consumer) Start(ctx context.Context) error {
@@ -96,7 +99,7 @@ func (c *Consumer) run(workCtx, pollCtx context.Context) {
 		c.pollCancel()
 		sampler.Wait()
 		c.client.AllowRebalance()
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(workCtx), c.config.RequestTimeout)
+		ctx, cancel := context.WithTimeout(workCtx, c.config.RequestTimeout)
 		if err := c.client.LeaveGroupContext(ctx); err != nil {
 			c.logger.WarnContext(ctx, "consumer leave group failed", "error", err)
 		}
@@ -109,15 +112,29 @@ func (c *Consumer) run(workCtx, pollCtx context.Context) {
 		c.mu.Unlock()
 		close(c.done)
 	}()
+	pool := newPartitionPool(c)
+	defer pool.drain()
 	for pollCtx.Err() == nil {
-		fetches := c.client.PollRecords(pollCtx, c.config.BatchSize)
-		if pollCtx.Err() == nil {
-			for _, err := range fetches.Errors() {
+		pool.collect()
+		if c.rebalancePending.Swap(false) {
+			pool.drain()
+		}
+		if pollCtx.Err() != nil {
+			return
+		}
+		if pool.active == 0 {
+			c.client.AllowRebalance()
+		}
+		fetches := pool.poll(pollCtx)
+		if pollCtx.Err() != nil {
+			return
+		}
+		for _, err := range fetches.Errors() {
+			if !errors.Is(err.Err, context.Canceled) {
 				c.logger.WarnContext(workCtx, "consumer fetch failed", "error", err.Err)
 			}
-			c.processBatch(workCtx, pollCtx, fetches)
 		}
-		c.client.AllowRebalance()
+		pool.dispatch(workCtx, pollCtx, fetches)
 	}
 }
 

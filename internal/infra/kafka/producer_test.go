@@ -27,17 +27,17 @@ func TestProducerMessageAndDeadline(t *testing.T) {
 			producer := &Producer{client: cl, timeout: time.Second}
 			message := Message{Topic: "trip.events.v1", Key: []byte("trip-id"), Value: []byte(`{"event":"completed"}`), Headers: []Header{{Key: "content-type", Value: []byte("application/json")}}}
 			var requestContext context.Context
-			cl.EXPECT().ProduceSync(gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, records ...*kgo.Record) kgo.ProduceResults {
+			cl.EXPECT().TryProduce(gomock.Any(), gomock.Any(), gomock.Any()).Do(func(ctx context.Context, record *kgo.Record, done func(*kgo.Record, error)) {
 				requestContext = ctx
 				deadline, ok := ctx.Deadline()
 				if !ok || time.Until(deadline) <= 0 || time.Until(deadline) > producer.timeout {
 					t.Errorf("unexpected deadline: %v", deadline)
 				}
 				want := &kgo.Record{Topic: message.Topic, Key: message.Key, Value: message.Value, Headers: []kgo.RecordHeader{{Key: message.Headers[0].Key, Value: message.Headers[0].Value}}}
-				if len(records) != 1 || !reflect.DeepEqual(records[0], want) {
-					t.Fatalf("record changed: %+v", records)
+				if !reflect.DeepEqual(record, want) {
+					t.Fatalf("record changed: %+v", record)
 				}
-				return kgo.ProduceResults{{Record: records[0], Err: cause}}
+				done(record, cause)
 			})
 			if err := producer.Publish(t.Context(), message); !errors.Is(err, cause) {
 				t.Errorf("cause lost: %v, want %v", err, cause)
@@ -71,4 +71,32 @@ func TestNewProducer(t *testing.T) {
 		t.Fatal(err)
 	}
 	producer.Close()
+}
+
+func TestPublishStopsWaitingBeforeLateAcknowledgement(t *testing.T) {
+	t.Parallel()
+	cl := NewMockclient(gomock.NewController(t))
+	producer := &Producer{client: cl, timeout: 50 * time.Millisecond}
+	var acknowledge func(*kgo.Record, error)
+	cl.EXPECT().TryProduce(gomock.Any(), gomock.Any(), gomock.Any()).Do(func(_ context.Context, _ *kgo.Record, done func(*kgo.Record, error)) {
+		acknowledge = done
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- producer.Publish(ctx, Message{Topic: "trip.events.v1"}) }()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("publish returned %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("publish waited past broker timeout")
+	}
+	returned := make(chan struct{})
+	go func() {
+		acknowledge(nil, nil)
+		close(returned)
+	}()
+	awaitSignal(t, returned)
 }

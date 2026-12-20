@@ -22,6 +22,8 @@ func consumerFixture(t *testing.T) (*Consumer, *MockconsumerClient, *Mockcommand
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	cl, handler, admin, metrics := NewMockconsumerClient(ctrl), NewMockcommandHandler(ctrl), NewMocklagReader(ctrl), NewMocklagMetrics(ctrl)
+	cl.EXPECT().PauseFetchPartitions(gomock.Any()).AnyTimes()
+	cl.EXPECT().ResumeFetchPartitions(gomock.Any()).AnyTimes()
 	c := &Consumer{
 		config: ConsumerConfig{
 			Brokers: []string{testBrokerAddress}, Topic: testCommandsTopic, Group: testConsumerGroup, Workers: 2, BatchSize: 100,
@@ -91,7 +93,9 @@ func TestPartitionOrderIndependentProgressAndWorkerLimit(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		c.processBatch(t.Context(), t.Context(), batch([]*kgo.Record{input(0, 0), input(0, 1)}, []*kgo.Record{input(1, 0), input(1, 1)}, []*kgo.Record{input(2, 0), input(2, 1)}))
+		pool := newPartitionPool(c)
+		defer pool.drain()
+		pool.dispatch(t.Context(), t.Context(), batch([]*kgo.Record{input(0, 0), input(0, 1)}, []*kgo.Record{input(1, 0), input(1, 1)}, []*kgo.Record{input(2, 0), input(2, 1)}))
 	}()
 	awaitSignal(t, otherDone)
 	releaseOnce.Do(func() { close(release) })
@@ -117,7 +121,9 @@ func TestFailedDeliveryOrCommitDoesNotSkipMessages(t *testing.T) {
 			handler.EXPECT().Handle(gomock.Any(), gomock.Cond(func(r Record) bool { return r.Partition == 1 && r.Offset == 20 })).Return(nil)
 			cl.EXPECT().CommitRecords(gomock.Any(), input(1, 20)).Return(nil)
 			cl.EXPECT().SetOffsets(map[string]map[int32]kgo.EpochOffset{testCommandsTopic: {0: {Epoch: 1, Offset: 10}}})
-			c.processBatch(t.Context(), t.Context(), batch([]*kgo.Record{input(0, 10), input(0, 11)}, []*kgo.Record{input(1, 20)}))
+			pool := newPartitionPool(c)
+			defer pool.drain()
+			pool.dispatch(t.Context(), t.Context(), batch([]*kgo.Record{input(0, 10), input(0, 11)}, []*kgo.Record{input(1, 20)}))
 		})
 	}
 }
@@ -128,6 +134,7 @@ func TestConsumerShutdownDrainsCurrentRecord(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	c.config.Workers = 1
 	var pollDone <-chan struct{}
 	cl.EXPECT().PollRecords(gomock.Any(), c.config.BatchSize).DoAndReturn(func(ctx context.Context, _ int) kgo.Fetches {
 		pollDone = ctx.Done()
@@ -177,6 +184,7 @@ func TestConsumerShutdownDeadlineCancelsWork(t *testing.T) {
 	t.Parallel()
 	c, cl, handler, admin, metrics := consumerFixture(t)
 	entered := make(chan struct{})
+	c.config.Workers = 1
 	cl.EXPECT().PollRecords(gomock.Any(), c.config.BatchSize).Return(batch([]*kgo.Record{input(0, 0)}))
 	handler.EXPECT().Handle(gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, _ Record) error { close(entered); <-ctx.Done(); return ctx.Err() })
 	cl.EXPECT().SetOffsets(gomock.Any())

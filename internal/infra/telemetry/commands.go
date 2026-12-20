@@ -9,6 +9,7 @@ import (
 )
 
 type CommandMetrics struct {
+	publishMetrics
 	consumed metric.Int64Counter
 	lag      metric.Int64Gauge
 }
@@ -22,7 +23,11 @@ func NewCommandMetrics(meter metric.Meter) (*CommandMetrics, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create consumer lag gauge: %w", err)
 	}
-	return &CommandMetrics{consumed: consumed, lag: lag}, nil
+	publish, err := newPublishMetrics(meter)
+	if err != nil {
+		return nil, err
+	}
+	return &CommandMetrics{consumed: consumed, lag: lag, publishMetrics: publish}, nil
 }
 
 func (m *CommandMetrics) CommandConsumed(ctx context.Context, result string) {

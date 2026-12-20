@@ -1,6 +1,7 @@
 package tripcommands
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -90,6 +91,7 @@ func TestInvalidCommandAndBusinessFailureGoToDLQ(t *testing.T) {
 				assertDLQ(t, record, msg)
 				return nil
 			})
+			metrics.EXPECT().PublishDuration(gomock.Any(), dlqTopic, gomock.Any())
 			metrics.EXPECT().CommandConsumed(gomock.Any(), "dlq")
 			if err := h.Handle(t.Context(), record); err != nil {
 				t.Fatal(err)
@@ -125,6 +127,8 @@ func TestDLQFailureDoesNotRepeatBusinessOperation(t *testing.T) {
 	h, uc, producer, metrics := testHandler(t)
 	record, command := sampleCommand(t)
 	uc.EXPECT().Execute(gomock.Any(), command).Return(false, trip.ErrDriverBusy)
+	h.dlqTopic = "custom.dlq"
+	metrics.EXPECT().PublishDuration(gomock.Any(), h.dlqTopic, gomock.Any()).Times(2)
 	failure := errors.New("DLQ unavailable")
 	var first kafka.Message
 	producer.EXPECT().Publish(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, message kafka.Message) error { first = message; return failure })
@@ -153,7 +157,7 @@ func TestCommandValidation(t *testing.T) {
 	if err := json.Unmarshal(record.Value, &original); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"command_id", "user_id", "driver_id", "price", "issued_at", "start_point", "end_point"} {
+	for field := range original {
 		body := make(map[string]any)
 		for key, value := range original {
 			body[key] = value
@@ -165,6 +169,10 @@ func TestCommandValidation(t *testing.T) {
 		}
 		if _, err := parse(data, record.Key); err == nil {
 			t.Errorf("missing %s accepted", field)
+		}
+		invalid := bytes.Replace(record.Value, []byte(field), bytes.ToUpper([]byte(field)), 1)
+		if _, err := parse(invalid, record.Key); err == nil {
+			t.Errorf("accepted command missing exact field %q", field)
 		}
 	}
 	for _, body := range []string{"null", "[]", "{}", "invalid"} {
@@ -182,5 +190,35 @@ func TestCommandValidation(t *testing.T) {
 	}
 	if _, err := parse(data, record.Key); err != nil {
 		t.Errorf("unknown field rejected: %v", err)
+	}
+}
+
+func TestCommandFieldNamesAreCaseSensitive(t *testing.T) {
+	t.Parallel()
+	record, want := sampleCommand(t)
+	body := bytes.Replace(record.Value, []byte(`"price":1450`), []byte(`"price":1450,"PRICE":1`), 1)
+	body = bytes.Replace(body, []byte(`"latitude":60`), []byte(`"latitude":60,"LATITUDE":0`), 1)
+	got, err := parse(body, record.Key)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("unknown fields changed command: %+v, %v", got, err)
+	}
+	invalid := bytes.Replace(record.Value, []byte(`"longitude"`), []byte(`"LONGITUDE"`), 1)
+	if _, err := parse(invalid, record.Key); err == nil {
+		t.Error("accepted a coordinate without longitude")
+	}
+}
+
+func TestUppercasePriceAloneGoesToDLQ(t *testing.T) {
+	t.Parallel()
+	h, _, producer, metrics := testHandler(t)
+	record, _ := sampleCommand(t)
+	record.Value = bytes.Replace(record.Value, []byte(`"price"`), []byte(`"PRICE"`), 1)
+	producer.EXPECT().Publish(gomock.Any(), gomock.Any()).Do(func(_ context.Context, message kafka.Message) {
+		assertDLQ(t, record, message)
+	})
+	metrics.EXPECT().PublishDuration(gomock.Any(), dlqTopic, gomock.Any())
+	metrics.EXPECT().CommandConsumed(gomock.Any(), "dlq")
+	if err := h.Handle(t.Context(), record); err != nil {
+		t.Fatal(err)
 	}
 }

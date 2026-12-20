@@ -2,6 +2,7 @@ package tripcommands
 
 import (
 	"context"
+	"time"
 
 	"github.com/fancyqqq/tripgo-avito/internal/infra/kafka"
 	"github.com/fancyqqq/tripgo-avito/internal/model"
@@ -16,5 +17,6 @@ type (
 	}
 	metrics interface {
 		CommandConsumed(context.Context, string)
+		PublishDuration(context.Context, string, time.Duration)
 	}
 )

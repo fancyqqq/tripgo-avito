@@ -8,12 +8,14 @@ import (
 )
 
 type client interface {
-	ProduceSync(context.Context, ...*kgo.Record) kgo.ProduceResults
+	TryProduce(context.Context, *kgo.Record, func(*kgo.Record, error))
 	Close()
 }
 
 type consumerClient interface {
 	PollRecords(context.Context, int) kgo.Fetches
+	PauseFetchPartitions(map[string][]int32) map[string][]int32
+	ResumeFetchPartitions(map[string][]int32)
 	CommitRecords(context.Context, ...*kgo.Record) error
 	SetOffsets(map[string]map[int32]kgo.EpochOffset)
 	AllowRebalance()

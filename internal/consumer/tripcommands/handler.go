@@ -103,7 +103,10 @@ func (h *Handler) deadLetter(ctx context.Context, record kafka.Record, reason st
 
 func (h *Handler) deliver(ctx context.Context, record kafka.Record, pending pendingDelivery) error {
 	key := record.Topic + "/" + strconv.FormatInt(int64(record.Partition), 10)
-	if err := h.producer.Publish(ctx, pending.message); err != nil {
+	start := time.Now()
+	err := h.producer.Publish(ctx, pending.message)
+	h.metrics.PublishDuration(ctx, pending.message.Topic, time.Since(start))
+	if err != nil {
 		h.mu.Lock()
 		h.pending[key] = pending
 		h.mu.Unlock()

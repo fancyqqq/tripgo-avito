@@ -17,7 +17,13 @@ func TestEventMetrics(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	t.Cleanup(func() { _ = provider.Shutdown(ctx) })
-	metrics, err := telemetry.NewEventMetrics(provider.Meter("test"))
+	meter := provider.Meter("test")
+	commands, err := telemetry.NewCommandMetrics(meter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commands.PublishDuration(ctx, "custom.dlq", 125*time.Millisecond)
+	metrics, err := telemetry.NewEventMetrics(meter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,13 +57,20 @@ func TestEventMetrics(t *testing.T) {
 			}
 		case "messaging.publish.duration":
 			histogram, ok := metric.Data.(metricdata.Histogram[float64])
-			if !ok || metric.Unit != "s" || len(histogram.DataPoints) != 1 {
+			if !ok || metric.Unit != "s" || len(histogram.DataPoints) != 2 {
 				t.Fatalf("unexpected publish duration: %+v", metric)
 			}
-			point := histogram.DataPoints[0]
-			topic, _ := point.Attributes.Value(attribute.Key("messaging.destination.name"))
-			if point.Count != 2 || point.Sum != 0.75 || topic.AsString() != "trip.events.v1" || point.Attributes.Len() != 1 {
-				t.Errorf("unexpected duration: %+v", point)
+			expected := map[string]struct {
+				count uint64
+				sum   float64
+			}{"trip.events.v1": {2, 0.75}, "custom.dlq": {1, 0.125}}
+			for _, point := range histogram.DataPoints {
+				topic, _ := point.Attributes.Value(attribute.Key("messaging.destination.name"))
+				want, found := expected[topic.AsString()]
+				if !found || point.Count != want.count || point.Sum != want.sum || point.Attributes.Len() != 1 {
+					t.Errorf("unexpected duration: %+v", point)
+				}
+				delete(expected, topic.AsString())
 			}
 		default:
 			t.Errorf("unexpected metric: %s", metric.Name)

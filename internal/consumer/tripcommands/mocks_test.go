@@ -12,6 +12,7 @@ package tripcommands
 import (
 	context "context"
 	reflect "reflect"
+	time "time"
 
 	kafka "github.com/fancyqqq/tripgo-avito/internal/infra/kafka"
 	model "github.com/fancyqqq/tripgo-avito/internal/model"
@@ -129,4 +130,16 @@ func (m *Mockmetrics) CommandConsumed(arg0 context.Context, arg1 string) {
 func (mr *MockmetricsMockRecorder) CommandConsumed(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CommandConsumed", reflect.TypeOf((*Mockmetrics)(nil).CommandConsumed), arg0, arg1)
+}
+
+// PublishDuration mocks base method.
+func (m *Mockmetrics) PublishDuration(arg0 context.Context, arg1 string, arg2 time.Duration) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "PublishDuration", arg0, arg1, arg2)
+}
+
+// PublishDuration indicates an expected call of PublishDuration.
+func (mr *MockmetricsMockRecorder) PublishDuration(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PublishDuration", reflect.TypeOf((*Mockmetrics)(nil).PublishDuration), arg0, arg1, arg2)
 }

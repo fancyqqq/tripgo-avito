@@ -43,7 +43,9 @@ func newEventApp(t *testing.T, cfg config.Config) *eventApp {
 		t.Fatal(err)
 	}
 	t.Cleanup(app.Close)
-	httpServer := httptest.NewServer(app.HTTPServer.Handler)
+	httpServer := httptest.NewUnstartedServer(app.HTTPServer.Handler)
+	httpServer.Config.WriteTimeout = app.HTTPServer.WriteTimeout
+	httpServer.Start()
 	t.Cleanup(httpServer.Close)
 	listener := bufconn.Listen(1 << 20)
 	done := make(chan error, 1)
@@ -79,7 +81,11 @@ func (a *eventApp) request(t *testing.T, method, path string, body any) generate
 		t.Fatal(err)
 	}
 	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated {
+	wantStatus := http.StatusOK
+	if method == http.MethodPost && path == "/api/v1/trips" {
+		wantStatus = http.StatusCreated
+	}
+	if response.StatusCode != wantStatus {
 		body, _ := io.ReadAll(response.Body)
 		t.Fatalf("%s %s returned %d: %s", method, path, response.StatusCode, body)
 	}
@@ -193,6 +199,7 @@ func TestUnavailableBrokerPreservesCompletedTripForBothTransports(t *testing.T) 
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 	cfg.Broker.Brokers, cfg.Broker.RequestTimeout = []string{listener.Addr().String()}, time.Second
+	cfg.HTTP.WriteTimeout = 700 * time.Millisecond
 	app := newEventApp(t, cfg)
 	for _, transport := range []string{config.PushTransportHTTP, config.PushTransportGRPC} {
 		created := app.createTrip(t)
