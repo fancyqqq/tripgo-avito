@@ -124,6 +124,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Containe
 	positionRepo := positionrepository.New(pool, cfg.Database.QueryTimeout)
 	positionScanner, err := positions.NewScanner(positions.ScannerConfig{
 		CheckInterval: cfg.Positions.CheckInterval, StaleAfter: cfg.Positions.StaleAfter,
+		BatchSize: cfg.Positions.ScanBatchSize,
 	}, tripRepo, positionWorkers, scanMetrics, otel.Tracer(meterName), logger, positions.NewTicker)
 	if err != nil {
 		positionWorkers.Close()

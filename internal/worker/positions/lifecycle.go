@@ -67,10 +67,19 @@ func (p *Pool) stop(force bool) {
 }
 
 func (p *Pool) waitWorkers() {
+	// Wake idle workers both on graceful shutdown and on parent cancellation.
+	select {
+	case <-p.ctx.Done():
+	case <-p.stopping:
+	}
+	p.mu.Lock()
+	p.closeQueue()
+	p.ready.Broadcast()
+	p.mu.Unlock()
+
 	p.wg.Wait()
 	p.cancel()
 	p.mu.Lock()
-	p.closeQueue()
 	p.discardQueued()
 	p.mu.Unlock()
 	p.logger.InfoContext(context.WithoutCancel(p.ctx), "position workers stopped")
@@ -80,12 +89,11 @@ func (p *Pool) waitWorkers() {
 func (p *Pool) closeQueue() {
 	if !p.closed {
 		p.closed = true
-		close(p.queue)
+		close(p.stopping)
 	}
 }
 
 func (p *Pool) discardQueued() {
-	for range p.queue {
-	}
+	p.queue = newPriorityQueue()
 	clear(p.pending)
 }

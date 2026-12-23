@@ -52,3 +52,33 @@ func TestStaleCheckMetricsCountTripsByEnqueueOutcome(t *testing.T) {
 		}
 	}
 }
+
+func TestStaleCheckRowsReadRecordsOneSamplePerTick(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() { _ = provider.Shutdown(ctx) })
+	metrics, err := telemetry.NewStaleCheckMetrics(provider.Meter("test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rows := range []int{0, 100, 250} {
+		metrics.RowsRead(ctx, rows)
+	}
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(ctx, &collected); err != nil {
+		t.Fatal(err)
+	}
+	if len(collected.ScopeMetrics) != 1 || len(collected.ScopeMetrics[0].Metrics) != 1 {
+		t.Fatalf("unexpected metrics: %+v", collected)
+	}
+	metric := collected.ScopeMetrics[0].Metrics[0]
+	hist, ok := metric.Data.(metricdata.Histogram[int64])
+	if metric.Name != "tripgo.stale_checks.rows_read" || !ok || len(hist.DataPoints) != 1 {
+		t.Fatalf("unexpected histogram: %+v", metric)
+	}
+	if point := hist.DataPoints[0]; point.Count != 3 || point.Sum != 350 {
+		t.Fatalf("rows read = %+v, want 3 samples totaling 350", point)
+	}
+}

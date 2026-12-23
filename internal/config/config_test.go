@@ -12,6 +12,7 @@ import (
 const (
 	checkIntervalEnv      = "POSITION_CHECK_INTERVAL"
 	staleAfterEnv         = "POSITION_STALE_AFTER"
+	batchSizeEnv          = "POSITION_SCAN_BATCH_SIZE"
 	workersEnv            = "POSITION_WORKERS"
 	queueSizeEnv          = "POSITION_QUEUE_SIZE"
 	pushURLEnv            = "PUSH_HTTP_URL"
@@ -55,6 +56,7 @@ func setTestEnvironment(t *testing.T) {
 		"DATABASE_QUERY_TIMEOUT":     "3s",
 		checkIntervalEnv:             "",
 		staleAfterEnv:                "",
+		batchSizeEnv:                 "",
 		workersEnv:                   "",
 		queueSizeEnv:                 "",
 		pushURLEnv:                   "http://localhost:23809",
@@ -71,7 +73,7 @@ func TestLoadPositionDefaults(t *testing.T) {
 	setTestEnvironment(t)
 
 	for _, name := range []string{
-		checkIntervalEnv, staleAfterEnv, workersEnv, queueSizeEnv, pushTimeoutEnv,
+		checkIntervalEnv, staleAfterEnv, batchSizeEnv, workersEnv, queueSizeEnv, pushTimeoutEnv,
 	} {
 		if err := os.Unsetenv(name); err != nil {
 			t.Fatalf("unset %s: %v", name, err)
@@ -87,6 +89,7 @@ func TestLoadPositionDefaults(t *testing.T) {
 		CheckInterval: 30 * time.Second,
 		StaleAfter:    60 * time.Second,
 		Workers:       4,
+		ScanBatchSize: 100,
 		QueueSize:     100,
 	}
 	if cfg.Positions != wantPositions {
@@ -104,6 +107,7 @@ func TestLoadPositionOverrides(t *testing.T) {
 	setTestEnvironment(t)
 	t.Setenv(checkIntervalEnv, "45s")
 	t.Setenv(staleAfterEnv, "2m")
+	t.Setenv(batchSizeEnv, "75")
 	t.Setenv(workersEnv, "8")
 	t.Setenv(queueSizeEnv, "256")
 	t.Setenv(pushURLEnv, "https://push.example.com/api")
@@ -118,6 +122,7 @@ func TestLoadPositionOverrides(t *testing.T) {
 		CheckInterval: 45 * time.Second,
 		StaleAfter:    2 * time.Minute,
 		Workers:       8,
+		ScanBatchSize: 75,
 		QueueSize:     256,
 	}
 	if cfg.Positions != wantPositions {
@@ -145,6 +150,9 @@ func TestLoadRejectsInvalidPositionSettings(t *testing.T) {
 		{name: "negative interval", key: checkIntervalEnv, value: negativeDuration, prefix: validationErrorPrefix},
 		{name: "zero stale threshold", key: staleAfterEnv, value: "0s", prefix: validationErrorPrefix},
 		{name: "negative stale threshold", key: staleAfterEnv, value: negativeDuration, prefix: validationErrorPrefix},
+		{name: "zero scan batch size", key: batchSizeEnv, value: "0", prefix: validationErrorPrefix},
+		{name: "negative scan batch size", key: batchSizeEnv, value: "-1", prefix: validationErrorPrefix},
+		{name: "invalid scan batch size", key: batchSizeEnv, value: "abc", prefix: parseErrorPrefix, wantName: "ScanBatchSize"},
 		{name: "zero workers", key: workersEnv, value: "0", prefix: validationErrorPrefix},
 		{name: "negative workers", key: workersEnv, value: "-1", prefix: validationErrorPrefix},
 		{name: "zero queue size", key: queueSizeEnv, value: "0", prefix: validationErrorPrefix},
