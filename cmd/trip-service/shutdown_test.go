@@ -49,7 +49,7 @@ func TestShutdownOrderAndErrors(t *testing.T) {
 			last := calls[len(calls)-1]
 			last.Do(func() { closed = true })
 			resourcesClosed := false
-			err := shutdown(ctx, server, scanner, workers, func() {
+			err := shutdown(ctx, []networkServer{server}, scanner, workers, func() {
 				if !closed {
 					t.Error("resources closed before workers joined")
 				}
@@ -74,6 +74,7 @@ func TestShutdownReusesCancelledBudgetForRemainingPhases(t *testing.T) {
 	t.Parallel()
 	ctrl := gomock.NewController(t)
 	server, scanner, workers := NewMockhttpServer(ctrl), NewMockbackgroundWorker(ctrl), NewMockbackgroundWorker(ctrl)
+	consumer := NewMockbackgroundWorker(ctrl)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	gomock.InOrder(
@@ -82,13 +83,15 @@ func TestShutdownReusesCancelledBudgetForRemainingPhases(t *testing.T) {
 			return ctx.Err()
 		}),
 		server.EXPECT().Close().Return(nil),
+		consumer.EXPECT().Shutdown(ctx).DoAndReturn(func(ctx context.Context) error { return ctx.Err() }),
+		consumer.EXPECT().Close(),
 		scanner.EXPECT().Shutdown(ctx).DoAndReturn(func(ctx context.Context) error { return ctx.Err() }),
 		scanner.EXPECT().Close(),
 		workers.EXPECT().Shutdown(ctx).DoAndReturn(func(ctx context.Context) error { return ctx.Err() }),
 		workers.EXPECT().Close(),
 	)
 	closed := false
-	if err := shutdown(ctx, server, scanner, workers, func() { closed = true }); !errors.Is(err, context.Canceled) {
+	if err := shutdown(ctx, []networkServer{server}, scanner, workers, func() { closed = true }, consumer); !errors.Is(err, context.Canceled) {
 		t.Fatalf("shutdown: %v", err)
 	}
 	if !closed {
@@ -110,5 +113,61 @@ func TestTelemetryShutdownReceivesExpiredBudget(t *testing.T) {
 	})
 	if !called {
 		t.Fatal("telemetry cleanup was skipped")
+	}
+}
+
+func TestShutdownStopsBothServersBeforeBackgroundWorkers(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+	http, grpc := NewMockhttpServer(ctrl), NewMockhttpServer(ctrl)
+	scanner, workers := NewMockbackgroundWorker(ctrl), NewMockbackgroundWorker(ctrl)
+	consumer := NewMockbackgroundWorker(ctrl)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	httpStopping, grpcStopping := make(chan struct{}), make(chan struct{})
+	httpDone, grpcDone := make(chan struct{}), make(chan struct{})
+	http.EXPECT().Shutdown(ctx).DoAndReturn(func(ctx context.Context) error {
+		defer close(httpDone)
+		close(httpStopping)
+		select {
+		case <-grpcStopping:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	grpc.EXPECT().Shutdown(ctx).DoAndReturn(func(ctx context.Context) error {
+		defer close(grpcDone)
+		close(grpcStopping)
+		select {
+		case <-httpStopping:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	gomock.InOrder(
+		consumer.EXPECT().Shutdown(ctx).DoAndReturn(func(context.Context) error {
+			for _, signal := range []<-chan struct{}{httpDone, grpcDone} {
+				select {
+				case <-signal:
+				default:
+					t.Error("consumer stopped before servers drained")
+				}
+			}
+			return nil
+		}),
+		consumer.EXPECT().Close(),
+		scanner.EXPECT().Shutdown(ctx).Return(nil),
+		scanner.EXPECT().Close(),
+		workers.EXPECT().Shutdown(ctx).Return(nil),
+		workers.EXPECT().Close(),
+	)
+	closed := false
+	if err := shutdown(ctx, []networkServer{http, grpc}, scanner, workers, func() { closed = true }, consumer); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if !closed {
+		t.Fatal("resources were not closed")
 	}
 }

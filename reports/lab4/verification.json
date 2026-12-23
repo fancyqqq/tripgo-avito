@@ -1,0 +1,258 @@
+{
+  "checked_at": "2026-12-09T13:44:22.043237+00:00",
+  "checks": {
+    "docker_http_and_database_ready": true,
+    "docker_grpc_health_and_reflection": true,
+    "docker_consumer_creates_trip": true,
+    "http_and_grpc_return_same_trip": true,
+    "duplicate_command_keeps_one_trip": true,
+    "http_remains_available_with_broker_stopped": true,
+    "failed_event_publication_does_not_rollback_trip": true,
+    "consumer_recovers_without_service_restart": true,
+    "invalid_message_reaches_real_dlq": true,
+    "docker_producer_publishes_completed_events": true,
+    "publication_failure_logged_at_error": true,
+    "docker_push_grpc_and_rpc_client_metric": true,
+    "prometheus_metrics_and_zero_lag": true,
+    "generate_lint_and_unit_tests": true,
+    "all_integration_tests_race_count_2": true,
+    "verification_container_stopped": true,
+    "broker_restored_and_ready": true
+  },
+  "sample_trips": [
+    "46063cc3-3972-479c-96b3-12f8dbaaa4cd",
+    "e26b9c4a-3296-4198-8f9a-0004d885495e",
+    "5e8b45b0-8dd0-4637-8a5e-e04107bf9988",
+    "f04189a2-9024-4b3f-b318-2dc5935335e5"
+  ],
+  "dlq_sample": {
+    "topic": "trip.commands.v1.dlq",
+    "key": "lab4-final-check-9156c428",
+    "value": "{\"verification\":\"lab4-final-check-9156c428\",\"broken\":}",
+    "headers": [
+      {
+        "key": "content-type",
+        "value": "application/json"
+      },
+      {
+        "key": "dlq.reason",
+        "value": "invalid_command"
+      },
+      {
+        "key": "dlq.error",
+        "value": "decode command: invalid character '}' looking for beginning of value"
+      },
+      {
+        "key": "dlq.original_topic",
+        "value": "trip.commands.v1"
+      },
+      {
+        "key": "dlq.original_partition",
+        "value": "0"
+      },
+      {
+        "key": "dlq.original_offset",
+        "value": "2"
+      },
+      {
+        "key": "dlq.occurred_at",
+        "value": "2026-12-09T13:44:32.103701Z"
+      }
+    ],
+    "timestamp": 1796823872103,
+    "partition": 0,
+    "offset": 0
+  },
+  "group_status": "GROUP                  trip-service-lab4-verification\nCOORDINATOR-NODE       0\nCOORDINATOR-PARTITION  __consumer_offsets/0\nSTATE                  Stable\nBALANCER               cooperative-sticky\nMEMBERS                1\nTOTAL-LAG              0\n\nTOPIC             PARTITION  CURRENT-OFFSET  LOG-START-OFFSET  LOG-END-OFFSET  LAG   MEMBER-ID                                 CLIENT-ID  HOST\ntrip.commands.v1  0          3               0                 3               0     kgo-8745c46d-3f92-49d5-866c-2313061b3ce9  kgo        10.244.0.1\ntrip.commands.v1  1          1               0                 1               0     kgo-8745c46d-3f92-49d5-866c-2313061b3ce9  kgo        10.244.0.1\ntrip.commands.v1  2          -               0                 0               -     kgo-8745c46d-3f92-49d5-866c-2313061b3ce9  kgo        10.244.0.1",
+  "migrations": {
+    "up": true,
+    "down_to_zero": true,
+    "up_again": true,
+    "scratch_schema_removed": true
+  },
+  "dlq_marker": "lab4-final-check-9156c428",
+  "prometheus": {
+    "tripgo_events_published_total": [
+      {
+        "metric": {
+          "__name__": "tripgo_events_published_total",
+          "event_type": "trip.completed",
+          "exported_instance": "95d13ebb-aecc-4175-be1a-372047e093bc",
+          "exported_job": "tripgo/trip-service-lab4-verification",
+          "instance": "otel-collector-metrics:8889",
+          "job": "otel-collector",
+          "otel_scope_name": "github.com/fancyqqq/tripgo-avito",
+          "result": "error"
+        },
+        "value": [
+          1796824108.002,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "tripgo_events_published_total",
+          "event_type": "trip.completed",
+          "exported_instance": "95d13ebb-aecc-4175-be1a-372047e093bc",
+          "exported_job": "tripgo/trip-service-lab4-verification",
+          "instance": "otel-collector-metrics:8889",
+          "job": "otel-collector",
+          "otel_scope_name": "github.com/fancyqqq/tripgo-avito",
+          "result": "ok"
+        },
+        "value": [
+          1796824108.002,
+          "3"
+        ]
+      }
+    ],
+    "tripgo_commands_consumed_total": [
+      {
+        "metric": {
+          "__name__": "tripgo_commands_consumed_total",
+          "exported_instance": "95d13ebb-aecc-4175-be1a-372047e093bc",
+          "exported_job": "tripgo/trip-service-lab4-verification",
+          "instance": "otel-collector-metrics:8889",
+          "job": "otel-collector",
+          "otel_scope_name": "github.com/fancyqqq/tripgo-avito",
+          "result": "duplicate"
+        },
+        "value": [
+          1796824108.003,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "tripgo_commands_consumed_total",
+          "exported_instance": "95d13ebb-aecc-4175-be1a-372047e093bc",
+          "exported_job": "tripgo/trip-service-lab4-verification",
+          "instance": "otel-collector-metrics:8889",
+          "job": "otel-collector",
+          "otel_scope_name": "github.com/fancyqqq/tripgo-avito",
+          "result": "ok"
+        },
+        "value": [
+          1796824108.003,
+          "2"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "tripgo_commands_consumed_total",
+          "exported_instance": "95d13ebb-aecc-4175-be1a-372047e093bc",
+          "exported_job": "tripgo/trip-service-lab4-verification",
+          "instance": "otel-collector-metrics:8889",
+          "job": "otel-collector",
+          "otel_scope_name": "github.com/fancyqqq/tripgo-avito",
+          "result": "dlq"
+        },
+        "value": [
+          1796824108.003,
+          "1"
+        ]
+      }
+    ],
+    "tripgo_consumer_lag": [
+      {
+        "metric": {
+          "__name__": "tripgo_consumer_lag",
+          "exported_instance": "95d13ebb-aecc-4175-be1a-372047e093bc",
+          "exported_job": "tripgo/trip-service-lab4-verification",
+          "instance": "otel-collector-metrics:8889",
+          "job": "otel-collector",
+          "otel_scope_name": "github.com/fancyqqq/tripgo-avito"
+        },
+        "value": [
+          1796824108.005,
+          "0"
+        ]
+      }
+    ],
+    "rpc_server_duration_seconds_count": [
+      {
+        "metric": {
+          "__name__": "rpc_server_duration_seconds_count",
+          "exported_instance": "95d13ebb-aecc-4175-be1a-372047e093bc",
+          "exported_job": "tripgo/trip-service-lab4-verification",
+          "instance": "otel-collector-metrics:8889",
+          "job": "otel-collector",
+          "otel_scope_name": "github.com/fancyqqq/tripgo-avito",
+          "rpc_grpc_status_code": "0",
+          "rpc_method": "/grpc.health.v1.Health/Check"
+        },
+        "value": [
+          1796824108.007,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "rpc_server_duration_seconds_count",
+          "exported_instance": "95d13ebb-aecc-4175-be1a-372047e093bc",
+          "exported_job": "tripgo/trip-service-lab4-verification",
+          "instance": "otel-collector-metrics:8889",
+          "job": "otel-collector",
+          "otel_scope_name": "github.com/fancyqqq/tripgo-avito",
+          "rpc_grpc_status_code": "0",
+          "rpc_method": "/tripgo.trip.v1.TripService/GetTrip"
+        },
+        "value": [
+          1796824108.007,
+          "1"
+        ]
+      }
+    ],
+    "rpc_client_duration_seconds_count": [
+      {
+        "metric": {
+          "__name__": "rpc_client_duration_seconds_count",
+          "exported_instance": "95d13ebb-aecc-4175-be1a-372047e093bc",
+          "exported_job": "tripgo/trip-service-lab4-verification",
+          "instance": "otel-collector-metrics:8889",
+          "job": "otel-collector",
+          "otel_scope_name": "github.com/fancyqqq/tripgo-avito",
+          "rpc_grpc_status_code": "4",
+          "rpc_method": "/tripgo.push.v1.PushService/SendPush"
+        },
+        "value": [
+          1796824108.009,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "rpc_client_duration_seconds_count",
+          "exported_instance": "95d13ebb-aecc-4175-be1a-372047e093bc",
+          "exported_job": "tripgo/trip-service-lab4-verification",
+          "instance": "otel-collector-metrics:8889",
+          "job": "otel-collector",
+          "otel_scope_name": "github.com/fancyqqq/tripgo-avito",
+          "rpc_grpc_status_code": "0",
+          "rpc_method": "/tripgo.push.v1.PushService/SendPush"
+        },
+        "value": [
+          1796824108.009,
+          "1"
+        ]
+      }
+    ],
+    "messaging_publish_duration_seconds_count": [
+      {
+        "metric": {
+          "__name__": "messaging_publish_duration_seconds_count",
+          "exported_instance": "95d13ebb-aecc-4175-be1a-372047e093bc",
+          "exported_job": "tripgo/trip-service-lab4-verification",
+          "instance": "otel-collector-metrics:8889",
+          "job": "otel-collector",
+          "messaging_destination_name": "trip.events.v1",
+          "otel_scope_name": "github.com/fancyqqq/tripgo-avito"
+        },
+        "value": [
+          1796824108.012,
+          "4"
+        ]
+      }
+    ]
+  }
+}

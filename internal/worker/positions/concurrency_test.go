@@ -18,10 +18,11 @@ import (
 func TestConcurrentEnqueueCancelAndProcessing(t *testing.T) {
 	t.Parallel()
 	const workers, publishers, iterations = 4, 12, 100
-	f := newFixture(t, poolConfig(workers, 16), nil)
+	f := newFixture(t, poolConfig(workers, 4), nil)
 	trips := make([]model.StaleTrip, 8)
 	for i := range trips {
 		trips[i] = candidate()
+		trips[i].LastActivityAt = trips[i].LastActivityAt.Add(time.Duration(i) * time.Second)
 	}
 	var mu sync.Mutex
 	running := make(map[uuid.UUID]bool)
@@ -60,7 +61,7 @@ func TestConcurrentEnqueueCancelAndProcessing(t *testing.T) {
 				if i%2 == 0 {
 					f.pool.Cancel(trip.TripID)
 				}
-				if state := f.pool.Snapshot(); state.ActiveWorkers > workers || state.QueueSize > 16 || state.Pending > 16+workers {
+				if state := f.pool.Snapshot(); state.ActiveWorkers > workers || state.QueueSize > 4 || state.Pending != state.QueueSize+state.ActiveWorkers {
 					t.Errorf("pool exceeded bounds: %+v", state)
 				}
 			}

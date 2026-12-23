@@ -34,7 +34,7 @@ type scannerQueue interface {
 }
 
 func scannerConfig() positions.ScannerConfig {
-	return positions.ScannerConfig{CheckInterval: 37 * time.Second, StaleAfter: 83 * time.Second}
+	return positions.ScannerConfig{CheckInterval: 37 * time.Second, StaleAfter: 83 * time.Second, BatchSize: 100}
 }
 
 func newScannerFixture(t *testing.T, tracer trace.Tracer) scannerFixture {
@@ -99,10 +99,11 @@ func tick(t *testing.T, ticks chan<- time.Time) {
 func TestScannerEnqueuesSQLResultsInOrderAndCountsOutcomes(t *testing.T) {
 	t.Parallel()
 	f := newScannerFixture(t, nil)
+	f.metrics.EXPECT().RowsRead(gomock.Any(), 3)
 	trips := []model.StaleTrip{candidate(), candidate(), candidate()}
 	finished := make(chan struct{})
 	gomock.InOrder(
-		f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter).Return(trips, nil),
+		f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter, scannerConfig().BatchSize, nil).Return(trips, nil),
 		f.queue.EXPECT().Enqueue(gomock.Any(), trips[0]).Return(positions.Queued, nil),
 		f.metrics.EXPECT().StaleChecked(gomock.Any(), string(positions.Queued)),
 		f.queue.EXPECT().Enqueue(gomock.Any(), trips[1]).Return(positions.Duplicate, nil),
@@ -119,9 +120,10 @@ func TestScannerEnqueuesSQLResultsInOrderAndCountsOutcomes(t *testing.T) {
 func TestScannerProcessesTicksSequentially(t *testing.T) {
 	t.Parallel()
 	f := newScannerFixture(t, nil)
+	f.metrics.EXPECT().RowsRead(gomock.Any(), 0).Times(2)
 	entered, nextScan, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var calls, active, maximum atomic.Int64
-	f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter).Times(2).DoAndReturn(func(ctx context.Context, _ time.Duration) ([]model.StaleTrip, error) {
+	f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter, scannerConfig().BatchSize, nil).Times(2).DoAndReturn(func(ctx context.Context, _ time.Duration, _ int, _ *model.StaleTripCursor) ([]model.StaleTrip, error) {
 		current := active.Add(1)
 		defer active.Add(-1)
 		if current > maximum.Load() {
@@ -157,14 +159,16 @@ func TestScannerContinuesAfterDatabaseError(t *testing.T) {
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 	f := newScannerFixture(t, provider.Tracer("scanner-test"))
+	f.metrics.EXPECT().RowsRead(gomock.Any(), 0)
+	f.metrics.EXPECT().RowsRead(gomock.Any(), 1)
 	trip := candidate()
 	failedScan, finished := make(chan struct{}), make(chan struct{})
 	gomock.InOrder(
-		f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter).DoAndReturn(func(context.Context, time.Duration) ([]model.StaleTrip, error) {
+		f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter, scannerConfig().BatchSize, nil).DoAndReturn(func(context.Context, time.Duration, int, *model.StaleTripCursor) ([]model.StaleTrip, error) {
 			close(failedScan)
 			return nil, errors.New("database unavailable")
 		}),
-		f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter).Return([]model.StaleTrip{trip}, nil),
+		f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter, scannerConfig().BatchSize, nil).Return([]model.StaleTrip{trip}, nil),
 		f.queue.EXPECT().Enqueue(gomock.Any(), trip).Return(positions.Queued, nil),
 		f.metrics.EXPECT().StaleChecked(gomock.Any(), string(positions.Queued)).Do(func(context.Context, string) { close(finished) }),
 	)
@@ -183,8 +187,9 @@ func TestScannerContinuesAfterDatabaseError(t *testing.T) {
 func TestScannerCancellationInterruptsDatabaseQuery(t *testing.T) {
 	t.Parallel()
 	f := newScannerFixture(t, nil)
+	f.metrics.EXPECT().RowsRead(gomock.Any(), 0)
 	entered := make(chan struct{})
-	f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter).DoAndReturn(func(ctx context.Context, _ time.Duration) ([]model.StaleTrip, error) {
+	f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter, scannerConfig().BatchSize, nil).DoAndReturn(func(ctx context.Context, _ time.Duration, _ int, _ *model.StaleTripCursor) ([]model.StaleTrip, error) {
 		close(entered)
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -202,10 +207,11 @@ func TestScannerCancellationInterruptsDatabaseQuery(t *testing.T) {
 func TestScannerCancellationStopsBatchAfterAcceptedTask(t *testing.T) {
 	t.Parallel()
 	f := newScannerFixture(t, nil)
+	f.metrics.EXPECT().RowsRead(gomock.Any(), 2)
 	trips := []model.StaleTrip{candidate(), candidate()}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter).Return(trips, nil)
+	f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter, scannerConfig().BatchSize, nil).Return(trips, nil)
 	f.queue.EXPECT().Enqueue(gomock.Any(), trips[0]).DoAndReturn(func(context.Context, model.StaleTrip) (positions.EnqueueResult, error) {
 		cancel()
 		return positions.Queued, nil
@@ -219,10 +225,11 @@ func TestScannerCancellationStopsBatchAfterAcceptedTask(t *testing.T) {
 func TestScannerDoesNotCountFailedEnqueueAsOutcome(t *testing.T) {
 	t.Parallel()
 	f := newScannerFixture(t, nil)
+	f.metrics.EXPECT().RowsRead(gomock.Any(), 1)
 	trip := candidate()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter).Return([]model.StaleTrip{trip}, nil)
+	f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter, scannerConfig().BatchSize, nil).Return([]model.StaleTrip{trip}, nil)
 	f.queue.EXPECT().Enqueue(gomock.Any(), trip).DoAndReturn(func(context.Context, model.StaleTrip) (positions.EnqueueResult, error) {
 		cancel()
 		return "", positions.ErrStopped
@@ -259,10 +266,11 @@ func TestScannerLifecycle(t *testing.T) {
 func TestScannerShutdownRespectsDeadline(t *testing.T) {
 	t.Parallel()
 	f := newScannerFixture(t, nil)
+	f.metrics.EXPECT().RowsRead(gomock.Any(), 0)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	t.Cleanup(func() { once.Do(func() { close(release) }) })
-	f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter).DoAndReturn(func(context.Context, time.Duration) ([]model.StaleTrip, error) {
+	f.trips.EXPECT().ListStale(gomock.Any(), scannerConfig().StaleAfter, scannerConfig().BatchSize, nil).DoAndReturn(func(context.Context, time.Duration, int, *model.StaleTripCursor) ([]model.StaleTrip, error) {
 		close(entered)
 		<-release
 		return nil, nil
@@ -283,9 +291,10 @@ func TestScannerRejectsInvalidConfigAndDependencies(t *testing.T) {
 	t.Parallel()
 	f := newScannerFixture(t, nil)
 	for _, cfg := range []positions.ScannerConfig{
-		{CheckInterval: 0, StaleAfter: time.Second},
-		{CheckInterval: time.Second, StaleAfter: 0},
-		{CheckInterval: -time.Second, StaleAfter: time.Second},
+		{CheckInterval: 0, StaleAfter: time.Second, BatchSize: 1},
+		{CheckInterval: time.Second, StaleAfter: 0, BatchSize: 1},
+		{CheckInterval: time.Second, StaleAfter: time.Second, BatchSize: 0},
+		{CheckInterval: -time.Second, StaleAfter: time.Second, BatchSize: 1},
 	} {
 		scanner, err := positions.NewScanner(cfg, f.trips, f.queue, f.metrics, noop.NewTracerProvider().Tracer("test"), slog.New(slog.DiscardHandler), positions.NewTicker)
 		if err == nil {

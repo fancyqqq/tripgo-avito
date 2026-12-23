@@ -14,6 +14,11 @@ type CreatePosition struct {
 	RecordedAt  time.Time
 }
 
+type StaleTripCursor struct {
+	LastActivityAt time.Time
+	TripID         uuid.UUID
+}
+
 type StaleTrip struct {
 	TripID         uuid.UUID
 	DriverID       uuid.UUID

@@ -131,18 +131,18 @@ func (m *MockstaleTrips) EXPECT() *MockstaleTripsMockRecorder {
 }
 
 // ListStale mocks base method.
-func (m *MockstaleTrips) ListStale(ctx context.Context, staleAfter time.Duration) ([]model.StaleTrip, error) {
+func (m *MockstaleTrips) ListStale(ctx context.Context, staleAfter time.Duration, limit int, after *model.StaleTripCursor) ([]model.StaleTrip, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListStale", ctx, staleAfter)
+	ret := m.ctrl.Call(m, "ListStale", ctx, staleAfter, limit, after)
 	ret0, _ := ret[0].([]model.StaleTrip)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ListStale indicates an expected call of ListStale.
-func (mr *MockstaleTripsMockRecorder) ListStale(ctx, staleAfter any) *gomock.Call {
+func (mr *MockstaleTripsMockRecorder) ListStale(ctx, staleAfter, limit, after any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListStale", reflect.TypeOf((*MockstaleTrips)(nil).ListStale), ctx, staleAfter)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListStale", reflect.TypeOf((*MockstaleTrips)(nil).ListStale), ctx, staleAfter, limit, after)
 }
 
 // MockpositionQueue is a mock of positionQueue interface.
@@ -206,6 +206,18 @@ func NewMockscanMetrics(ctrl *gomock.Controller) *MockscanMetrics {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockscanMetrics) EXPECT() *MockscanMetricsMockRecorder {
 	return m.recorder
+}
+
+// RowsRead mocks base method.
+func (m *MockscanMetrics) RowsRead(ctx context.Context, rows int) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "RowsRead", ctx, rows)
+}
+
+// RowsRead indicates an expected call of RowsRead.
+func (mr *MockscanMetricsMockRecorder) RowsRead(ctx, rows any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RowsRead", reflect.TypeOf((*MockscanMetrics)(nil).RowsRead), ctx, rows)
 }
 
 // StaleChecked mocks base method.
