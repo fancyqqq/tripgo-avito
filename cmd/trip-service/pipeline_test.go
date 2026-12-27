@@ -22,13 +22,15 @@ import (
 	"github.com/fancyqqq/tripgo-avito/internal/worker/positions"
 )
 
-type tripSource func(context.Context, time.Duration) ([]model.StaleTrip, error)
+type tripSource []model.StaleTrip
 
-func (f tripSource) ListStale(ctx context.Context, staleAfter time.Duration) ([]model.StaleTrip, error) {
-	return f(ctx, staleAfter)
+func (f tripSource) ListStale(context.Context, time.Duration, int, *model.StaleTripCursor) ([]model.StaleTrip, error) {
+	return f, nil
 }
 
 type scanObserver func(context.Context, string)
+
+func (scanObserver) RowsRead(context.Context, int) {}
 
 func (f scanObserver) StaleChecked(ctx context.Context, result string) {
 	f(ctx, result)
@@ -125,7 +127,7 @@ func newPipeline(t *testing.T, workers, total int) *pipelineFixture {
 		trips[i] = model.StaleTrip{TripID: uuid.New(), DriverID: uuid.New()}
 	}
 	var queued int
-	source := tripSource(func(context.Context, time.Duration) ([]model.StaleTrip, error) { return trips, nil })
+	source := tripSource(trips)
 	observer := scanObserver(func(_ context.Context, result string) {
 		if result != string(positions.Queued) {
 			t.Errorf("unexpected enqueue result: %s", result)
@@ -135,7 +137,7 @@ func newPipeline(t *testing.T, workers, total int) *pipelineFixture {
 			close(f.batchDone)
 		}
 	})
-	f.scanner, err = positions.NewScanner(positions.ScannerConfig{CheckInterval: time.Hour, StaleAfter: time.Minute}, source, f.workers, observer, tracer, logger, func(time.Duration) positions.Ticker { return f.ticker })
+	f.scanner, err = positions.NewScanner(positions.ScannerConfig{CheckInterval: time.Hour, StaleAfter: time.Minute, BatchSize: total + 1}, source, f.workers, observer, tracer, logger, func(time.Duration) positions.Ticker { return f.ticker })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +210,7 @@ func TestShutdownDrainsLoadedPipelineAfterCurrentHTTPRequest(t *testing.T) {
 	result, joined := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(joined)
-		result <- shutdown(ctx, observedHTTPServer{Server: server.Config, stopping: stopping}, f.scanner, f.workers, func() { f.closeResources(t) })
+		result <- shutdown(ctx, []networkServer{observedHTTPServer{Server: server.Config, stopping: stopping}}, f.scanner, f.workers, func() { f.closeResources(t) })
 	}()
 	t.Cleanup(func() { cancel(); await(t, joined) })
 	await(t, stopping)
@@ -268,7 +270,7 @@ func TestShutdownExpiredBudgetCancelsHTTPAndPushRequests(t *testing.T) {
 	await(t, entered)
 	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(1, 0))
 	defer cancel()
-	err := shutdown(ctx, server.Config, f.scanner, f.workers, func() { f.closeResources(t) })
+	err := shutdown(ctx, []networkServer{server.Config}, f.scanner, f.workers, func() { f.closeResources(t) })
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("shutdown: %v", err)
 	}

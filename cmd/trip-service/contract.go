@@ -4,8 +4,11 @@ package main
 import "context"
 
 type (
-	httpServer interface {
+	networkServer interface {
 		Shutdown(ctx context.Context) error
+	}
+	httpServer interface {
+		networkServer
 		Close() error
 	}
 	backgroundWorker interface {

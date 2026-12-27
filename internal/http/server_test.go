@@ -64,7 +64,7 @@ func newRouter(pingErr error) http.Handler {
 	server := httptransport.NewServer(
 		create.New(createStub{}, logger),
 		get.New(tripStub{status: trip.StatusActive}, logger),
-		finish.New(tripStub{status: trip.StatusCompleted}, logger),
+		finish.New(tripStub{status: trip.StatusCompleted}, logger, time.Second),
 		createposition.New(positionStub{}, logger),
 		listpositions.New(listPositionsStub{}, logger),
 		health.New(pingerStub{err: pingErr}, time.Second, logger),

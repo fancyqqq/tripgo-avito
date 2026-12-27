@@ -420,3 +420,80 @@ func TestWorkerUsesSpanLinkAndSurvivesProducerCancellation(t *testing.T) {
 		t.Fatal("worker trace or request context does not match")
 	}
 }
+
+func TestPoolPrioritizesOldestAndImmediatelyFreesCancelledSlots(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, poolConfig(1, 3), nil)
+	middle, oldest, newest, extra := candidate(), candidate(), candidate(), candidate()
+	oldest.LastActivityAt = middle.LastActivityAt.Add(-time.Minute)
+	newest.LastActivityAt = middle.LastActivityAt.Add(time.Minute)
+	extra.LastActivityAt = newest.LastActivityAt.Add(time.Minute)
+	enqueue(t, f.pool, newest, positions.Queued)
+	enqueue(t, f.pool, extra, positions.Queued)
+	enqueue(t, f.pool, oldest, positions.Queued)
+	f.pool.Cancel(extra.TripID)
+	enqueue(t, f.pool, middle, positions.Queued)
+	f.metrics.EXPECT().RequestDropped(gomock.Any())
+	enqueue(t, f.pool, extra, positions.Dropped)
+	gomock.InOrder(
+		f.gateway.EXPECT().RequestPosition(gomock.Any(), oldest.TripID, oldest.DriverID),
+		f.gateway.EXPECT().RequestPosition(gomock.Any(), middle.TripID, middle.DriverID),
+		f.gateway.EXPECT().RequestPosition(gomock.Any(), newest.TripID, newest.DriverID),
+	)
+	f.metrics.EXPECT().RequestFinished(gomock.Any(), success, gomock.Any()).Times(3)
+	start(t, f.pool, context.Background())
+	shutdown(t, f.pool)
+}
+
+func TestPushPanicReleasesTripAndWorkerContinues(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, poolConfig(1, 2), nil)
+	first, second := candidate(), candidate()
+	enqueue(t, f.pool, first, positions.Queued)
+	enqueue(t, f.pool, second, positions.Queued)
+	processed := make(chan struct{})
+	gomock.InOrder(
+		f.gateway.EXPECT().RequestPosition(gomock.Any(), first.TripID, first.DriverID).Do(func(context.Context, uuid.UUID, uuid.UUID) { panic("push panic") }),
+		f.metrics.EXPECT().RequestFinished(gomock.Any(), failed, gomock.Any()),
+		f.gateway.EXPECT().RequestPosition(gomock.Any(), second.TripID, second.DriverID),
+		f.metrics.EXPECT().RequestFinished(gomock.Any(), success, gomock.Any()).Do(func(context.Context, string, time.Duration) { close(processed) }),
+		f.gateway.EXPECT().RequestPosition(gomock.Any(), first.TripID, first.DriverID),
+		f.metrics.EXPECT().RequestFinished(gomock.Any(), success, gomock.Any()),
+	)
+	start(t, f.pool, context.Background())
+	waitFor(t, processed)
+	enqueue(t, f.pool, first, positions.Queued)
+	shutdown(t, f.pool)
+}
+
+func TestPoolParentCancellationWakesIdleWorkers(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, poolConfig(4, 1), nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	start(t, f.pool, ctx)
+	cancel()
+	waitFor(t, f.pool.Done())
+}
+
+func TestPoolEvictsNewestAndAllowsRequeue(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, poolConfig(1, 2), nil)
+	middle, oldest, newest := candidate(), candidate(), candidate()
+	oldest.LastActivityAt = middle.LastActivityAt.Add(-time.Minute)
+	newest.LastActivityAt = middle.LastActivityAt.Add(time.Minute)
+	enqueue(t, f.pool, newest, positions.Queued)
+	enqueue(t, f.pool, oldest, positions.Queued)
+	f.metrics.EXPECT().RequestDropped(gomock.Any())
+	enqueue(t, f.pool, middle, positions.Replaced)
+	enqueue(t, f.pool, oldest, positions.Duplicate)
+	enqueue(t, f.pool, middle, positions.Duplicate)
+	f.pool.Cancel(middle.TripID)
+	enqueue(t, f.pool, newest, positions.Queued)
+	gomock.InOrder(
+		f.gateway.EXPECT().RequestPosition(gomock.Any(), oldest.TripID, oldest.DriverID),
+		f.gateway.EXPECT().RequestPosition(gomock.Any(), newest.TripID, newest.DriverID),
+	)
+	f.metrics.EXPECT().RequestFinished(gomock.Any(), success, gomock.Any()).Times(2)
+	start(t, f.pool, context.Background())
+	shutdown(t, f.pool)
+}

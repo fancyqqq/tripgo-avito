@@ -73,7 +73,7 @@ func TestPoolGaugesTrackQueueWorkersAndShutdown(t *testing.T) {
 	assertPoolGauges(t, reader, 0, 0)
 }
 
-func TestPoolGaugeIncludesCancelledTasksUntilChannelIsRead(t *testing.T) {
+func TestPoolGaugeExcludesCancelledTasksImmediately(t *testing.T) {
 	t.Parallel()
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
@@ -88,7 +88,7 @@ func TestPoolGaugeIncludesCancelledTasksUntilChannelIsRead(t *testing.T) {
 	trip := candidate()
 	enqueue(t, f.pool, trip, positions.Queued)
 	f.pool.Cancel(trip.TripID)
-	assertPoolGauges(t, reader, 1, 0)
+	assertPoolGauges(t, reader, 0, 0)
 	start(t, f.pool, context.Background())
 	shutdown(t, f.pool)
 	assertPoolGauges(t, reader, 0, 0)

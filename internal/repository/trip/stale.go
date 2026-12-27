@@ -9,16 +9,24 @@ import (
 	"github.com/fancyqqq/tripgo-avito/internal/model"
 )
 
-func (r *Repository) ListStale(ctx context.Context, staleAfter time.Duration) ([]model.StaleTrip, error) {
+func (r *Repository) ListStale(ctx context.Context, staleAfter time.Duration, limit int, after *model.StaleTripCursor) ([]model.StaleTrip, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.queryTimeout)
 	defer cancel()
 
-	query, args, err := psql.
+	if limit <= 0 {
+		return nil, fmt.Errorf("stale trip limit must be positive")
+	}
+	builder := psql.
 		Select("id", "driver_id", "COALESCE(last_position_at, started_at) AS last_activity_at").
 		From("trips").
 		Where("status = 'active'").
-		Where("COALESCE(last_position_at, started_at) < now() - (?::double precision * interval '1 second')", staleAfter.Seconds()).
+		Where("COALESCE(last_position_at, started_at) < now() - (?::double precision * interval '1 second')", staleAfter.Seconds())
+	if after != nil {
+		builder = builder.Where("(COALESCE(last_position_at, started_at), id) > (?, ?)", after.LastActivityAt, after.TripID)
+	}
+	query, args, err := builder.
 		OrderBy("COALESCE(last_position_at, started_at) ASC", "id ASC").
+		Suffix("LIMIT ?", limit).
 		ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("build stale trips query: %w", err)

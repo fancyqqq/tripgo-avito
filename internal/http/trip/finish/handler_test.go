@@ -25,7 +25,7 @@ func TestHandleFinished(t *testing.T) {
 	t.Parallel()
 
 	uc := NewMockuseCase(gomock.NewController(t))
-	h := finish.New(uc, slog.New(slog.DiscardHandler))
+	h := finish.New(uc, slog.New(slog.DiscardHandler), time.Second)
 
 	startedAt := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
 	finishedAt := startedAt.Add(30 * time.Minute)
@@ -101,7 +101,7 @@ func TestHandleErrors(t *testing.T) {
 			t.Parallel()
 
 			uc := NewMockuseCase(gomock.NewController(t))
-			h := finish.New(uc, slog.New(slog.DiscardHandler))
+			h := finish.New(uc, slog.New(slog.DiscardHandler), time.Second)
 			id := uuid.New()
 			uc.EXPECT().Execute(gomock.Any(), id).Return(trip.Trip{}, tt.err)
 

@@ -129,9 +129,20 @@ func TestListStaleFiltersAndOrdersTrips(t *testing.T) {
 			}
 		}
 		for _, threshold := range []time.Duration{time.Minute, 2 * time.Minute} {
-			candidates, err := repo.ListStale(ctx, threshold)
-			if err != nil {
-				return err
+			var candidates []model.StaleTrip
+			var after *model.StaleTripCursor
+			const limit = 100
+			for {
+				batch, err := repo.ListStale(ctx, threshold, limit, after)
+				if err != nil {
+					return err
+				}
+				candidates = append(candidates, batch...)
+				if len(batch) < limit {
+					break
+				}
+				last := batch[len(batch)-1]
+				after = &model.StaleTripCursor{LastActivityAt: last.LastActivityAt, TripID: last.TripID}
 			}
 			if err := checkStaleSelection(candidates, fixtures, threshold); err != nil {
 				return err
@@ -149,7 +160,7 @@ func TestListStaleHonorsCancelledContext(t *testing.T) {
 	repo := triprepository.New(pool, queryTimeout)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := repo.ListStale(ctx, time.Minute)
+	_, err := repo.ListStale(ctx, time.Minute, 100, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context cancelled", err)
 	}
